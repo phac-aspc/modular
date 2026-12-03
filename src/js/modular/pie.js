@@ -1,25 +1,48 @@
 export class PieChart {
     #data;
+    #pieData;
     #cKey;
     #cValues;
     #nKey;
 
-    #container;
-    #containerGroup;
+    #selectedCategories;
+    #categories;
+    #categoryLookup = {};
+    #categoryReverseLookup = {};
+
+
     #wrapper;
+    #container;
+    #pieGroup;
+    #invisPieGroup;
+
     #table;
     #tableCaption;
     #tableSummary = d3.select('html').attr('lang') == "fr" ? "Texte descriptif" : "Text description";
-    #figureAriaLabel = "Pie chart";
-    #figureAriaDescription = '';
+    #tableHeaderFunction;
+    #tableCellFunction;
+    #figureAriaLabel = d3.select('html').attr('lang') == "fr" ? "Diagramme circulaire" : "Pie chart";
+    #figureAriaDescription = d3.select('html').attr('lang') == "fr" 
+        ? "Contient une diagramme circulaire. Appuyez sur la touche « Retour » pour parcourir les groupes. Pour quitter le graphique, parcourez tous les groupes ou appuyez sur la touche « Échap »." 
+        : 'Contains a pie chart. Press the "Return" key to tab through the pie groups. To exit the graph, either tab through all the groups or press the "Escape" key.';
+
+    
+    #isFrench = d3.select('html').attr('lang') == "fr";
 
     //add labels, add legend, add interaction, in that order
 
     #width = 720;
     #height = 480;
     #margins = { l: 100, r: 60, t: 60, b: 100 };
-    #radius = Math.min(this.#width, this.#height) / 2 * 0.9;
     #graphPosition;
+
+    //pie values
+    #pie;
+    #radius = Math.min(this.#width, this.#height) / 2 * 0.9;
+    #inner;
+    #outer;
+    #arc;
+    #outerArc;
 
     #legendGroup;
     #legendRadius = 8;
@@ -29,6 +52,9 @@ export class PieChart {
     #legendOrientation = 'v';
     #legendPosition;
 
+    #decimalPlaces = 0;
+    #decimalType = "round";
+
 
     #colourSeries = ["#4e79a7", "#f28e2c", "#e15759", "#76b7b2", "#37A86F", "#edc949", "#af7aa1", "#ff9da7", "#9c755f", "#bab0ab"];
     #colourScale;
@@ -37,7 +63,65 @@ export class PieChart {
 
     #transitionDuration = 1000;
 
+    #hasRendered = false;
+
+    #captionAbove = false;
+    #isDataTable = true;
+    #tooltips = false;
+
+    #interactive = false;
+
+    //formatters
+    #tooltipFunction;
+    #labelFormat;
+
     //#region =============== CHAINING METHODS (get/set) ================= 
+    decimalPlaces(input) {
+        /*
+        Parameters 
+        ----------------
+        input (type: number)
+          - Number of decimal places.
+        */
+        if (arguments.length === 0) {
+            return this.#decimalPlaces;
+        }
+        else {
+            const validNum = (typeof input == typeof 5) &&
+                (input >= 0);
+
+            if (validNum) {
+                this.#decimalPlaces = input;
+                return this;
+            }
+            else {
+                console.error('decimalPlaces must be a number');
+            }
+        }
+    }
+    decimalType(input) {
+        /*
+        Parameters 
+        ----------------
+        input (type: number)
+          - Number of decimal places.
+        */
+        let accepted = ['round', 'fixed']
+        if (arguments.length === 0) {
+            return this.#decimalType;
+        }
+        else {
+            const valid = (typeof input == typeof 'abc' && accepted.includes(input.toLowerCase()));
+
+            if (valid) {
+                this.#decimalType = input;
+                return this;
+            }
+            else {
+                console.error('decimalType must be either "round" or "fixed"');
+            }
+        }
+    }
     data(inputData) {
         /*
         Parameters 
@@ -511,6 +595,15 @@ export class PieChart {
             }
         }
     }
+    legendGroup(input) {
+        if (arguments.length === 0) {
+            return this.#legendGroup;
+        }
+        else {
+            this.#legendGroup = input;
+            return this;
+        }
+    }
     figureAriaLabel(input) {
         if (arguments.length === 0) {
             return this.#figureAriaLabel;
@@ -595,6 +688,127 @@ export class PieChart {
             return this;
         }
     }
+
+    captionAbove(inputToggle) {
+        /*
+        Parameters 
+        ----------------
+        inputToggle (type: bool)
+          - True to make the graph tick text wrap/shrink to fit size.
+        */
+
+        if (arguments.length === 0) {
+            return this.#captionAbove;
+        }
+        else {
+            const validBool = (typeof inputToggle == typeof true);
+
+            if (validBool) {
+                this.#captionAbove = inputToggle;
+                return this;
+            }
+            else {
+                console.error('captionAbove must be a boolean');
+            }
+        }
+    }
+    isDataTable(inputToggle) {
+        /*
+        Parameters 
+        ----------------
+        inputToggle (type: bool)
+          - True to make the graph tick text wrap/shrink to fit size.
+        */
+
+        if (arguments.length === 0) {
+            return this.#isDataTable;
+        }
+        else {
+            const validBool = (typeof inputToggle == typeof true);
+
+            if (validBool) {
+                this.#isDataTable = inputToggle;
+                return this;
+            }
+            else {
+                console.error('isDataTable must be a boolean');
+            }
+        }
+    }
+    tooltips(input) {
+        /*
+        Parameters 
+        ----------------
+        inputToggle (type: bool)
+          - True to make the graph display region values. False otherwise.
+        */
+        if (arguments.length === 0) {
+            return this.#tooltips;
+        }
+        else {
+            const validBool = (typeof input == typeof true);
+
+            if (validBool) {
+                this.#tooltips = input;
+                return this;
+            }
+            else {
+                console.error('tooltips must be a boolean');
+            }
+        }
+    }
+    interactive(inputToggle) {
+        /*
+        Parameters 
+        ----------------
+        inputToggle (type: bool)
+          - True to make the graph interactive. False otherwise.
+        */
+        if (arguments.length === 0) {
+            return this.#interactive;
+        }
+        else {
+            const validBool = (typeof inputToggle == typeof true);
+
+            if (validBool) {
+                this.#interactive = inputToggle;
+                return this;
+            }
+            else {
+                console.error('interactive must be a boolean');
+            }
+        }
+    }
+
+    tooltipFunction(input) {
+        if (arguments.length === 0) {
+            return this.#tooltipFunction;
+        }
+        else {
+            this.#tooltipFunction = input
+            return this;
+        }
+    }
+
+    labelFormat(input) {
+        if (arguments.length === 0) {
+            return this.#labelFormat;
+        }
+        else {
+            this.#labelFormat = input;
+            return this;
+        }
+    }
+
+    hasRendered(input) {
+        if (arguments.length === 0) {
+            return this.#hasRendered;
+        }
+        else {
+            this.#hasRendered = input
+            return this;
+        }
+    }
     //#endregion
 
     //#region ============== PUBLIC (setup) ============== //
@@ -634,8 +848,12 @@ export class PieChart {
             y = this.#height / 2;
         }
 
-        this.#containerGroup = this.#containerGroup ?? this.#container.append('g')
-            .attr('class', 'container-group')
+        this.#pieGroup = this.#pieGroup ?? this.#container.append('g')
+            .attr('class', 'pie-group')
+            .attr("transform", `translate(${x}, ${y})`);
+
+        this.#invisPieGroup = this.#invisPieGroup ?? this.#container.append('g')
+            .attr('class', 'invis-pie-group')
             .attr("transform", `translate(${x}, ${y})`);
     }
     initCValues() {
@@ -650,97 +868,150 @@ export class PieChart {
             .domain(this.#cValues)
             .range(this.#colourSeries)
     }
+    initCategories() {
+        let categories = [];
+        this.#data.map(el => {
+            let cat = el[this.#cKey];
+            if (!categories.includes(cat)) {
+                categories.push(cat)
+            }
+        })
+        this.#categoryLookup = {};
+        this.#categoryReverseLookup = {};
+
+        categories.map((el, i) => {
+            this.#categoryLookup[el] = "val" + i;
+            this.#categoryReverseLookup["val" + i] = el;
+        })
+        // console.log('categories', categories)
+        this.#categories = categories;
+    }
+    initPie() {
+        this.#pie = d3.pie()
+            .sort(null)
+            .value(d => d[this.#nKey])
+
+        this.#inner = this.#radius * 0.4;
+        this.#outer = this.#radius * 0.8;
+
+        //used for donut/pie
+        this.#arc = d3.arc()
+            .outerRadius(this.#outer)
+            .innerRadius(this.#inner);
+
+        //to be used for outside labels
+        this.#outerArc = d3.arc()
+            .innerRadius(this.#radius)
+            .outerRadius(this.#radius);
+    }
     init() {
         this.initContainer();
+        this.initCategories();
         this.initCValues();
         this.initColourScale();
+        this.initPie();
 
         return this;
     }
     render() {
         this.#renderPie();
+        this.#renderInvisPie();
         this.#renderLegend();
+
+        this.#setTabbing();
+
+        if (this.#interactive) {
+            this.#addInteraction();
+        }
+
+        if (this.#table) {
+            this.#addTable();
+        }
+
+        this.#hasRendered;
+
         return this;
     }
     update() {
         this.#renderPie();
+        this.#renderInvisPie();
         this.#renderLegend();
+
+        if (this.#interactive) {
+            this.#addInteraction();
+        }
+
+        if (this.#table) {
+            this.#addTable();
+        }
         return this;
+    }
+    magic() {
+        this.init()
+
+        this.#hasRendered ? this.update() : this.render()
+
+        return this
     }
     //#endregion
 
     //#region ============== PRIVATE (logic) ============== //
-
+    #midAngle(d) {
+        return d.startAngle + (d.endAngle - d.startAngle) / 2;
+    }
     #renderPie() {
         const that = this;
-
-        const pie = d3.pie()
-            .sort(null)
-            .value(d => d[this.#nKey])
-
-        let inner = this.#radius * 0.4;
-        let outer = this.#radius * 0.8;
-
-        //used for donut/pie
-        const arc = d3.arc()
-            .outerRadius(outer)
-            .innerRadius(inner);
-
-        //to be used for outside labels
-        const outerArc = d3.arc()
-            .innerRadius(this.#radius)
-            .outerRadius(this.#radius);
 
         function arcTween(d) {
             var i = d3.interpolate(this._current, d);
             this._current = i(0);
             return function(t) {
-                return arc(i(t));
+                return that.#arc(i(t));
             };
         }
 
-        function midAngle(d) {
-            return d.startAngle + (d.endAngle - d.startAngle) / 2;
-        }
+        this.#pieData = this.#pie(this.#data).map((el, i) => {
+            el["order"] = i
+            return el;
+        })
 
-        const arcs = this.#containerGroup
+        const arcs = this.#pieGroup
             .selectAll('.arc-group')
-            .data(pie(this.#data).map((el, i) => {
-                el["order"] = i
-                return el;
-            }))
+            .data(this.#pieData)
             .join(
                 enter => {
                     let g = enter.append('g')
                         .attr('class', 'arc-group')
+                        .attr('tabindex', -1)
+                        .attr('data-remove', 1)
+                        .attr('data-category', (d, i) => this.#categoryLookup[d.data[this.#cKey]])
 
                     //arc paths
                     g.append('path')
                         .each(function(d) {
-                            // console.log(d)
                             this._current = {
                                 startAngle: d.endAngle,
                                 endAngle: d.endAngle
                             };
                         })
-                        .attr('opacity', 1)
+                        .attr('opacity', 0)
                         .transition()
                         .duration(this.#transitionDuration)
-                        .attr('opacity', 1)
                         .attrTween("d", arcTween)
                         .attr('fill', d => this.#colourScale(d.data[this.#cKey]))
+                        .attr('opacity', 1)
 
                     //labels
                     let text = g.append('text');
 
                     text
                         .attr("transform", function(d) {
-                            let pos = outerArc.centroid(d);
-                            pos[0] = that.#radius * (midAngle(d) < Math.PI ? 1 : -1);
+                            let pos = that.#outerArc.centroid(d);
+                            pos[0] = that.#radius * (that.#midAngle(d) < Math.PI ? 1 : -1);
                             return "translate(" + pos + ")";
                         })
                         .attr("text-anchor", function(d) {
-                            return midAngle(d) < Math.PI ? "start" : "end";
+                            return that.#midAngle(d) < Math.PI ? "start" : "end";
                         })
                         .attr('dominant-baseline', 'middle')
                         .attr('opacity', 0)
@@ -750,16 +1021,16 @@ export class PieChart {
 
                     text
                         .text(function(d) {
-                            return d.value;
+                            return that.#getLabel(d.value);
                         });
 
                     //label lines
                     let polyline = g.append('polyline')
                         .attr("points", function(d) {
-                            let pos = outerArc.centroid(d);
-                            pos[0] = that.#radius * 0.95 * (midAngle(d) < Math.PI ? 1 : -1);
-                            let p1 = arc.centroid(d);
-                            let p2 = outerArc.centroid(d);
+                            let pos = that.#outerArc.centroid(d);
+                            pos[0] = that.#radius * 0.95 * (that.#midAngle(d) < Math.PI ? 1 : -1);
+                            let p1 = that.#arc.centroid(d);
+                            let p2 = that.#outerArc.centroid(d);
                             p2 = [p2[0] * 0.95, p2[1]]
                             let p3 = pos;
                             return [p1, p2, p3];
@@ -772,12 +1043,18 @@ export class PieChart {
                         .attr('opacity', 1)
                 },
                 update => {
+                    update.transition().duration(this.#transitionDuration)
+                        .attr('data-remove', 1)
+                        .attr('data-category', (d, i) => this.#categoryLookup[d.data[this.#cKey]])
+
                     //arc paths
                     update.select('path')
                         .transition()
                         .duration(this.#transitionDuration)
                         .attr('fill', d => this.#colourScale(d.data[this.#cKey]))
                         .attrTween("d", arcTween)
+                        .attr('opacity', 1)
+
 
                     //labels
                     let text = update.select('text');
@@ -786,18 +1063,19 @@ export class PieChart {
                         .transition()
                         .duration(this.#transitionDuration)
                         .attr("transform", function(d) {
-                            let pos = outerArc.centroid(d);
-                            pos[0] = that.#radius * (midAngle(d) < Math.PI ? 1 : -1);
+                            let pos = that.#outerArc.centroid(d);
+                            pos[0] = that.#radius * (that.#midAngle(d) < Math.PI ? 1 : -1);
                             return "translate(" + pos + ")";
                         })
                         .attr("text-anchor", function(d) {
-                            return midAngle(d) < Math.PI ? "start" : "end";
+                            return that.#midAngle(d) < Math.PI ? "start" : "end";
                         })
                         .attr('dominant-baseline', 'middle')
+                        .attr('opacity', 1)
 
                     text
                         .text(function(d) {
-                            return d.value;
+                            return that.#getLabel(d.value);
                         });
 
                     //label line
@@ -805,10 +1083,172 @@ export class PieChart {
                         .transition()
                         .duration(this.#transitionDuration)
                         .attr("points", function(d) {
-                            let pos = outerArc.centroid(d);
-                            pos[0] = that.#radius * 0.95 * (midAngle(d) < Math.PI ? 1 : -1);
-                            let p1 = arc.centroid(d);
-                            let p2 = outerArc.centroid(d);
+                            let pos = that.#outerArc.centroid(d);
+                            pos[0] = that.#radius * 0.95 * (that.#midAngle(d) < Math.PI ? 1 : -1);
+                            let p1 = that.#arc.centroid(d);
+                            let p2 = that.#outerArc.centroid(d);
+                            p2 = [p2[0] * 0.95, p2[1]]
+                            let p3 = pos;
+                            return [p1, p2, p3];
+                        })
+                        .attr('opacity', 1)
+                },
+                exit => {
+                    //path
+                    exit.select('path')
+                        .datum(function(d, i) {
+                            return {
+                                startAngle: d.endAngle,
+                                endAngle: d.endAngle
+                            };
+                        })
+                        .transition()
+                        .duration(this.#transitionDuration)
+                        .attrTween("d", arcTween)
+
+                    exit
+                        .transition()
+                        .duration(this.#transitionDuration)
+                        .attr('data-remove', 0)
+                        .remove()
+
+                    //label
+                    exit.select('text')
+                        .transition()
+                        .duration(this.#transitionDuration)
+                        .attr('opacity', 0)
+
+                    //label line
+                    exit.select('polyline')
+                        .transition()
+                        .duration(this.#transitionDuration)
+                        .attr('opacity', 0)
+                }
+            )
+    }
+    #renderInvisPie() {
+        //render invisible (no transition) overlay of the piechart for tabbing/focus reasons (currently, tabbing to a pie region has clipping issues with focus)
+        const that = this;
+
+        function arcTween(d) {
+            var i = d3.interpolate(this._current, d);
+            this._current = i(0);
+            return function(t) {
+                return that.#arc(i(t));
+            };
+        }
+
+        const arcs = this.#invisPieGroup
+            .selectAll('.arc-group')
+            .data(this.#pie(this.#data).map((el, i) => {
+                el["order"] = i
+                return el;
+            }))
+            .join(
+                enter => {
+                    let g = enter.append('g')
+                        .attr('class', 'arc-group')
+                        .attr('tabindex', -1)
+                        .attr('aria-label', d => `${d.data[this.#cKey]}: ${d.value}`)
+                        .attr('data-category', (d, i) => this.#categoryLookup[d.data[this.#cKey]])
+                    // .attr('opacity', 0);
+
+                    //arc paths
+                    g.append('path')
+                        .each(function(d) {
+                            this._current = {
+                                startAngle: d.endAngle,
+                                endAngle: d.endAngle
+                            };
+                        })
+                        .attr('opacity', 0)
+                        .transition()
+                        .duration(this.#transitionDuration)
+                        .attr('opacity', 0)
+                        .attrTween("d", arcTween)
+                    // .attr('fill', d => this.#colourScale(d.data[this.#cKey]))
+
+                    //labels
+                    let text = g.append('text');
+                    text
+                        .attr("transform", function(d) {
+                            let pos = that.#outerArc.centroid(d);
+                            pos[0] = that.#radius * (that.#midAngle(d) < Math.PI ? 1 : -1);
+                            return "translate(" + pos + ")";
+                        })
+                        .attr("text-anchor", function(d) {
+                            return that.#midAngle(d) < Math.PI ? "start" : "end";
+                        })
+                        .attr('dominant-baseline', 'middle')
+                        .attr('opacity', 0)
+                    // .transition()
+                    // .duration(this.#transitionDuration)
+                    // .attr('opacity', 0)
+
+                    text
+                        .text(function(d) {
+                            return that.#getLabel(d.value);
+                        });
+
+                    //label lines
+                    let polyline = g.append('polyline')
+                        .attr("points", function(d) {
+                            let pos = that.#outerArc.centroid(d);
+                            pos[0] = that.#radius * 0.95 * (that.#midAngle(d) < Math.PI ? 1 : -1);
+                            let p1 = that.#arc.centroid(d);
+                            let p2 = that.#outerArc.centroid(d);
+                            p2 = [p2[0] * 0.95, p2[1]]
+                            let p3 = pos;
+                            return [p1, p2, p3];
+                        })
+                        .attr('fill', 'none')
+                        .attr('stroke', 'black')
+                        .attr('opacity', 0)
+                    // .transition()
+                    // .duration(this.#transitionDuration)
+                    // .attr('opacity', 0)
+                },
+                update => {
+                    update
+                        .attr('aria-label', d => `${d.data[this.#cKey]}: ${d.value}`)
+                        .attr('data-category', (d, i) => this.#categoryLookup[d.data[this.#cKey]])
+
+                    //arc paths
+                    update.select('path')
+                        .transition()
+                        .duration(this.#transitionDuration)
+                        // .attr('fill', d => this.#colourScale(d.data[this.#cKey]))
+                        .attrTween("d", arcTween)
+
+                    //labels
+                    let text = update.select('text');
+                    text
+                        .transition()
+                        .duration(this.#transitionDuration)
+                        .attr("transform", function(d) {
+                            let pos = that.#outerArc.centroid(d);
+                            pos[0] = that.#radius * (that.#midAngle(d) < Math.PI ? 1 : -1);
+                            return "translate(" + pos + ")";
+                        })
+                        .attr("text-anchor", function(d) {
+                            return that.#midAngle(d) < Math.PI ? "start" : "end";
+                        })
+                        .attr('dominant-baseline', 'middle')
+
+                    text
+                        .text(function(d) {
+                            return that.#getLabel(d.value);
+                        });
+
+                    //label line
+                    let polyline = update.select('polyline')
+                        .transition()
+                        .duration(this.#transitionDuration)
+                        .attr("points", function(d) {
+                            let pos = that.#outerArc.centroid(d);
+                            pos[0] = that.#radius * 0.95 * (that.#midAngle(d) < Math.PI ? 1 : -1);
+                            let p1 = that.#arc.centroid(d);
+                            let p2 = that.#outerArc.centroid(d);
                             p2 = [p2[0] * 0.95, p2[1]]
                             let p3 = pos;
                             return [p1, p2, p3];
@@ -844,13 +1284,145 @@ export class PieChart {
                         .attr('opacity', 0)
                 }
             )
+
+        //add tooltips
+        if (this.#tooltips) {
+            this.#renderTooltips(this.#invisPieGroup
+                .selectAll('.arc-group'));
+        }
+    }
+    #renderTooltips(selection) {
+        const data = this.#data;
+
+        // console.log('tooltipSelection', selection)
+
+        const tooltip = this.#wrapper.select(".tooltip").empty() ?
+            this.#wrapper
+            .append('div')
+            .attr('class', 'tooltip')
+            .attr('opacity', 0) :
+            this.#wrapper.select(".tooltip")
+        selection
+            .on('mouseenter', (e, d) => {
+                let html = '';
+
+                // console.log(e, d, this.#data)
+
+                // let myRegionId;
+                // // if (typeof d === 'object') {
+                // myRegionId = this.#data[d.properties[regionId]];
+                // // } else {
+                // //     myRegionId = d;
+                // // }
+
+                let colour = this.#colourScale(d.data[this.#cKey])
+                if (this.#tooltipFunction) {
+                    html = this.#tooltipFunction(d, colour);
+                }
+                else {
+                    let spanAttr = `style="border-left:5px solid ${colour}; padding-left:3px; display:block"`;
+                    // html += `` + this.#getDisplayValue(this.#data, d);
+                    html += `<span ${spanAttr}>` + this.#getLabel(d.value);
+                    html += '</span>';
+                }
+
+
+                tooltip.html(html)
+                    .style('opacity', 1)
+                    .style("display", "block")
+            })
+            .on('mouseleave', function(e, d) {
+                tooltip
+                    .style('opacity', 0)
+                    .style("display", "none")
+            })
+            .on('mousemove', function(e, d) {
+                tooltip
+                    .style("transform", `translateX(25px)`)
+                    .style("left", `${(e.clientX)}px`)
+                    .style("top", `${(e.clientY)}px`)
+            })
+    }
+    #round(number) {
+        if (!isNaN(this.#decimalPlaces)) {
+            let multiplier = Math.pow(10, this.#decimalPlaces)
+            return Math.round(number * multiplier) / multiplier
+        }
+        else {
+            return number;
+        }
+    }
+    #getLabel(value) {
+        let newValue;
+
+        if (this.#labelFormat) {
+            return this.#labelFormat(value)
+        }
+        newValue = this.#round(value)
+        if (isNaN(newValue)) {
+            return value;
+        }
+        // d3.format(`,.${this.#decimalPlaces}f`)()
+        // if (this.#decimalType == "fixed") {
+        //     newValue = newValue.toFixed(this.#decimalPlaces)
+        // }
+        newValue = d3.format(`,.${this.#decimalPlaces}f`)(newValue)
+        if (this.#isFrench){
+            // newValue = newValue.replaceAll(',', ' ').replaceAll('.', ',')
+        }
+        
+        return newValue;
+    }
+    #setTabbing() {
+        //set tabbing and focus based rules like other modular versions
+        this.#container.on('keydown', e => {
+                const isContainer = e.target.id == this.#container.attr('id');
+                let pieGroups = this.#invisPieGroup.selectAll('.arc-group')
+                let pieArr = Array.from(pieGroups._groups[0]);
+                if (e.key == 'Enter') {
+                    if (isContainer) {
+                        pieGroups.attr('tabindex', 0);
+                        pieGroups.node().focus();
+                    }
+                }
+                else if (e.key == 'Escape') {
+                    pieGroups.attr('tabindex', -1);
+                    this.#invisPieGroup.node().focus();
+                }
+                else if (e.key == "Tab") {
+                    let decompIndex = pieArr.indexOf(e.target)
+                    if (!e.shiftKey && decompIndex == pieArr.length - 1) {
+                        // console.log("leave bar forwards")
+                        pieGroups.attr('tabindex', -1);
+                    }
+                    else if (e.shiftKey && decompIndex == 0) {
+                        // console.log("leave bar backwards")
+                        pieGroups.attr('tabindex', -1);
+                    }
+                }
+            })
+            .on('click', (e) => {
+                let pieGroups = this.#invisPieGroup.selectAll('.arc-group')
+                let pieArr = Array.from(pieGroups._groups[0]);
+                if (pieArr.includes(e.target.parentNode)) {
+                    pieGroups.attr('tabindex', 0);
+                }
+            })
+            .on('focusout', (e) => {
+                let pieGroups = this.#invisPieGroup.selectAll('.arc-group')
+                let pieArr = Array.from(pieGroups._groups[0]);
+                if (!pieArr.includes(e.relatedTarget)) {
+                    // console.log('focusout')
+                    pieGroups.attr('tabindex', -1);
+                }
+            })
     }
     #renderLegend() {
         if (!this.#legendGroup)
             this.#legendGroup = this.#container.append('g').attr('class', 'legend')
         const legend = this.#legendGroup;
         // console.log(this.#data)
-        
+
         let legendPosition = this.#legendPosition ? this.#legendPosition : [0, 0];
 
         legend.selectAll('g.legend-group')
@@ -858,8 +1430,10 @@ export class PieChart {
             .join(
                 (enter) => {
                     let g = enter.append('g')
-                        .attr('class', 'legend-group')
-                        .attr('tabindex', -1);
+                        .attr('class', 'legend-group selected')
+                        .attr('data-category', (d, i) => this.#categoryLookup[d[this.#cKey]])
+                        .attr('tabindex', -1)
+                        .attr('opacity', 1);
 
                     //circle
                     let circle = g.append('circle')
@@ -882,7 +1456,6 @@ export class PieChart {
                             // }
                             return myColour;
                         })
-                        .classed('selected', true)
                         .transition()
                         .duration(this.#transitionDuration)
                         .attr('opacity', 1)
@@ -894,17 +1467,17 @@ export class PieChart {
                         .attr('alignment-baseline', 'middle')
                         .attr('dominant-baseline', 'middle')
                         .attr('x', (d, i) => {
-                            
+
                             let spacing
                             if (i == 0) {
                                 spacing = 0;
                             }
                             else {
-                                spacing = this.#legendCircleSpacing * i 
+                                spacing = this.#legendCircleSpacing * i
                                 // + legendGroupBoundings.filter((el, index) => index < i).reduce((partialSum, el) => partialSum + el.width, 0)
                             }
                             return legendPosition[0] + this.#legendTextOffset + (this.#legendOrientation == 'v' ? 0 : spacing)
-                            
+
                         })
                         .attr('y', (d, i) => legendPosition[1] + (this.#legendOrientation == 'v' ? this.#legendCircleSpacing * i : 0))
                         .attr('opacity', 0)
@@ -919,10 +1492,13 @@ export class PieChart {
                     // }
                 },
                 (update) => {
+                    update
+                        .attr('class', 'legend-group selected')
+                        .attr('data-category', (d, i) => this.#categoryLookup[d[this.#cKey]])
                     //circle
                     let circle = update.select('circle')
                         // .attr('class', d => categoryLookup[d])
-                        .classed('selected', true)
+                        // .classed('selected', true)
                         // .attr('opacity', 0)
                         .attr('opacity', function(d) {
                             let selection = d3.select(this.parentNode)
@@ -941,18 +1517,18 @@ export class PieChart {
                         })
                         .attr('r', this.#legendRadius)
                         .attr('cx', (d, i) => {
-                                let spacing
-                                if (i == 0) {
-                                    spacing = 0;
-                                }
-                                else {
-                                    spacing = this.#legendCircleSpacing * i
-                                }
-                                return legendPosition[0] + (this.#legendOrientation == 'v' ? 0 : spacing)
+                            let spacing
+                            if (i == 0) {
+                                spacing = 0;
+                            }
+                            else {
+                                spacing = this.#legendCircleSpacing * i
+                            }
+                            return legendPosition[0] + (this.#legendOrientation == 'v' ? 0 : spacing)
                         })
                         .attr('cy', (d, i) => {
                             return legendPosition[1] + (this.#legendOrientation == 'v' ? this.#legendCircleSpacing * i : 0)
-                            
+
                         })
                         .transition().duration(this.#transitionDuration)
                         .attr('opacity', 1)
@@ -975,17 +1551,17 @@ export class PieChart {
 
                     text
                         .attr('x', (d, i) => {
-                            
+
                             let spacing
                             if (i == 0) {
                                 spacing = 0;
                             }
                             else {
-                                spacing = this.#legendCircleSpacing * i 
+                                spacing = this.#legendCircleSpacing * i
                                 // + legendGroupBoundings.filter((el, index) => index < i).reduce((partialSum, el) => partialSum + el.width, 0)
                             }
                             return legendPosition[0] + this.#legendTextOffset + (this.#legendOrientation == 'v' ? 0 : spacing)
-                            
+
                         })
                         .attr('y', (d, i) => legendPosition[1] + (this.#legendOrientation == 'v' ? this.#legendCircleSpacing * i : 0))
                         .transition()
@@ -1012,6 +1588,375 @@ export class PieChart {
                     exit.remove()
                 }
             )
+    }
+    #findSelectedCategories(dataCategory = true) {
+        let that = this;
+        let selectedValues = [];
+        this.#container.select('.legend').selectAll(`g.selected`).each(function(d) {
+            let current = d3.select(this);
+            if (dataCategory) {
+                selectedValues.push(current.data()[0][that.#cKey])
+            }
+            else {
+                selectedValues.push(current.attr('data-category'))
+            }
+
+        })
+        return selectedValues;
+    }
+    #addInteraction() {
+        const that = this;
+        this.#selectedCategories = this.#findSelectedCategories();
+
+        function arcTween(d) {
+            var i = d3.interpolate(this._current, d);
+            this._current = i(0);
+            return function(t) {
+                return that.#arc(i(t));
+            };
+        }
+
+        let fadeLegendCenter = (category, group) => {
+            //fade out legend group and unselect it
+            let gSelection = group ? group : this.#legendGroup.select(`g[data-category='${category}']`)
+            gSelection
+                .transition()
+                .duration(this.#transitionDuration)
+                .attr("opacity", 0.5);
+
+            gSelection
+                .classed('selected', false);
+
+            this.#selectedCategories = this.#findSelectedCategories();
+        }
+
+        let reverseFadeCenter = (category, group) => {
+            //fade in legend group and select it
+            let gSelection = group ? group : this.#legendGroup.select(`g[data-category='${category}']`)
+            gSelection
+                .transition()
+                .duration(this.#transitionDuration)
+                .attr("opacity", 1);
+
+            gSelection
+                .classed('selected', true);
+
+            this.#selectedCategories = this.#findSelectedCategories();
+        }
+
+        let updateSlices = (category, group) => {
+            let pieData = getSelectedPieData();
+
+            this.#pieGroup
+                .selectAll('.arc-group')
+                .data(pieData)
+                .join(
+                    enter => {
+
+                    },
+                    update => {
+                        //arc paths
+                        update.select('path')
+                            .transition()
+                            .duration(this.#transitionDuration)
+                            // .attr('fill', d => this.#colourScale(d.data[this.#cKey]))
+                            .attrTween("d", arcTween)
+                        // .attr('opacity', 1)
+
+
+                        //labels
+                        let text = update.select('text');
+
+                        text
+                            .transition()
+                            .duration(this.#transitionDuration)
+                            .attr("transform", function(d) {
+                                let pos = that.#outerArc.centroid(d);
+                                pos[0] = that.#radius * (that.#midAngle(d) < Math.PI ? 1 : -1);
+                                return "translate(" + pos + ")";
+                            })
+                            .attr("text-anchor", function(d) {
+                                return that.#midAngle(d) < Math.PI ? "start" : "end";
+                            })
+                            .attr('dominant-baseline', 'middle')
+                            .attr('opacity', d => this.#selectedCategories.includes(d.data[this.#cKey]) ? 1 : 0)
+
+                        text
+                            .text(function(d) {
+                                // return that.#getLabel(d.value);
+                                return that.#selectedCategories.includes(d.data[that.#cKey]) ? that.#getLabel(d.value) : d3.select(this).text();
+                            });
+
+                        //label line
+                        let polyline = update.select('polyline')
+                            .transition()
+                            .duration(this.#transitionDuration)
+                            .attr("points", function(d) {
+                                let pos = that.#outerArc.centroid(d);
+                                pos[0] = that.#radius * 0.95 * (that.#midAngle(d) < Math.PI ? 1 : -1);
+                                let p1 = that.#arc.centroid(d);
+                                let p2 = that.#outerArc.centroid(d);
+                                p2 = [p2[0] * 0.95, p2[1]]
+                                let p3 = pos;
+                                return [p1, p2, p3];
+                            })
+                            .attr('opacity', d => this.#selectedCategories.includes(d.data[this.#cKey]) ? 1 : 0)
+                            
+                    },
+                    remove => {
+
+                    }
+                )
+            
+            this.#invisPieGroup
+                .selectAll('.arc-group')
+                .data(pieData)
+                .join(
+                    enter => {
+
+                    },
+                    update => {
+                        //arc paths
+                        update.select('path')
+                            .transition()
+                            .duration(this.#transitionDuration)
+                            // .attr('fill', d => this.#colourScale(d.data[this.#cKey]))
+                            .attrTween("d", arcTween)
+                        // .attr('opacity', 1)
+
+
+                        //labels
+                        let text = update.select('text');
+
+                        text
+                            .transition()
+                            .duration(this.#transitionDuration)
+                            .attr("transform", function(d) {
+                                let pos = that.#outerArc.centroid(d);
+                                pos[0] = that.#radius * (that.#midAngle(d) < Math.PI ? 1 : -1);
+                                return "translate(" + pos + ")";
+                            })
+                            .attr("text-anchor", function(d) {
+                                return that.#midAngle(d) < Math.PI ? "start" : "end";
+                            })
+                            .attr('dominant-baseline', 'middle')
+
+                        text
+                            .text(function(d) {
+                                // return that.#getLabel(d.value);
+                                return that.#selectedCategories.includes(d.data[that.#cKey]) ? that.#getLabel(d.value) : d3.select(this).text();
+                            });
+
+                        //label line
+                        let polyline = update.select('polyline')
+                            .transition()
+                            .duration(this.#transitionDuration)
+                            .attr("points", function(d) {
+                                let pos = that.#outerArc.centroid(d);
+                                pos[0] = that.#radius * 0.95 * (that.#midAngle(d) < Math.PI ? 1 : -1);
+                                let p1 = that.#arc.centroid(d);
+                                let p2 = that.#outerArc.centroid(d);
+                                p2 = [p2[0] * 0.95, p2[1]]
+                                let p3 = pos;
+                                return [p1, p2, p3];
+                            })
+                            
+                    },
+                    remove => {
+
+                    }
+                )
+        }
+
+        let getSelectedPieData = () => {
+            this.#selectedCategories = this.#findSelectedCategories();
+            console.log('selectedCategories', this.#selectedCategories)
+            let pie = d3.pie()
+                .sort(null)
+                .value(d => this.#selectedCategories.includes(d[this.#cKey]) ? d[this.#nKey] : 0)
+            let pieData = pie(this.#data).map((el, i) => {
+                el["order"] = i
+                return el;
+            })
+            console.log('pieData', pieData)
+            return pieData;
+        }
+
+        let isolated = false;
+
+        this.#legendGroup.selectAll('.legend-group').on('click.interactive', function(e, d) {
+            isolated = false;
+            let clickedG = d3.select(this);
+            let dataCat = clickedG.attr('data-category');
+            //remove group
+            if (clickedG.classed('selected')) {
+                fadeLegendCenter(null, clickedG)
+                updateSlices()
+                // removeSlice(dataCat)
+                // updateSelectedLines()
+            }
+            //add group
+            else {
+                reverseFadeCenter(null, clickedG)
+                updateSlices()
+                // addLine(dataCat)
+                // updateSelectedLines()
+            }
+        })
+
+
+    }
+    #addTable() {
+        let data = this.#data;
+        // console.log('tableData', this.#data)
+        /*
+          Adds a table to the #table property. Contains the standard classes typically used on infobase products.
+          
+          Note: uses #table, #tableSummary, #tableDetails, #data, #cSeries, #categories
+        */
+
+        const tableExists = !this.#table.select('details').empty();
+
+        let tableDetails;
+
+        if (tableExists) {
+            this.#table.select('details').selectAll("*").remove();
+            tableDetails = this.#table.select('details');
+        }
+        else {
+            tableDetails = this.#table.append('details');
+        }
+
+        // let tableID = this.#table.attr('id') + "-table";
+
+
+        tableDetails.append("summary").text(this.#tableSummary)
+
+        // visual caption
+        if (this.#tableCaption && this.#captionAbove)
+            tableDetails.append('p')
+            .attr('aria-hidden', true)
+            .attr('class', 'caption')
+            .text(this.#tableCaption)
+
+        const tableContainer = tableDetails.append("div").attr("class", "table-responsive")
+        const table = tableContainer.append("table")
+            // .attr('id', tableID)
+            .attr("class", "wb-table table table-bordered table-striped table-hover")
+
+        if (this.#tableCaption) {
+            let caption = table.append('caption')
+                .text(this.#tableCaption)
+
+            caption.classed('wb-inv', this.#captionAbove)
+        }
+
+        const tr = table.append('thead').append('tr').attr('class', 'bg-primary')
+        // let tableArr = this.#data.columns;
+        let tableArr = []
+        tableArr.push(this.#cKey)
+        // if (this.#categoryKey) {
+        //   tableArr.push(this.#categoryKey)
+        // }
+        tableArr.push(this.#nKey)
+        // if (this.#displayUncertainties) {
+        //   tableArr.push(this.#upperUncertainty)
+        //   tableArr.push(this.#lowerUncertainty)
+        // }
+        // tableArr.push(this.#cKey)
+        // tableArr = tableArr.concat(this.#categories)
+
+        tableArr.map(el => {
+            tr.append('th')
+                // .style("vertical-align", "top").attr('scope', 'col')
+                .text(() => {
+                    return this.#tableHeaderFunction ? this.#tableHeaderFunction(el) : el
+                })
+        })
+
+        const tbody = table.append("tbody")
+
+        let language = d3.select('html').attr('lang');
+
+        this.#data.map(row => {
+            let tr = tbody.append("tr")
+
+            tableArr.map(el => {
+                tr.append('td')
+                    .attr('data-sort', () => {
+                        let text = row[el]
+                        let number = parseFloat(text)
+                        if (!isNaN(number)) {
+                            return number
+                        }
+                    })
+                    .html(() => { //security would be better as .text, but want to be able to insert html
+                        let text = row[el]
+                        if (this.#tableCellFunction) {
+                            text = this.#tableCellFunction(text, row, el)
+                        }
+
+                        if (!isNaN(text)) {
+                            let value = parseFloat(text)
+                            if (!isNaN(this.#decimalPlaces)) {
+                                value = this.#round(value)
+                                if (this.#decimalType == "fixed" && this.#decimalPlaces) {
+                                    value = value.toFixed(this.#decimalPlaces)
+
+                                }
+                                // console.log(value, this.#decimalPlaces)
+                            }
+
+                            return language == 'fr' ? (value + "").replace('.', ',') : value;
+                            // return value
+                        }
+
+                        return text
+                    })
+            })
+        })
+        // console.log("---------", table)
+        // $('#' + tableID).DataTable();
+
+        if (this.#isDataTable) {
+            if (language == 'en') {
+                $(table.node()).DataTable();
+            }
+            else {
+                $(table.node()).DataTable({
+                    "language": {
+                        "sProcessing": "Traitement en cours...",
+                        "sSearch": "Rechercher&nbsp;:",
+                        "sLengthMenu": "Afficher _MENU_ &eacute;l&eacute;ments",
+                        "sInfo": "Affichage de l'&eacute;leacute;ment _START_ &agrave; _END_ sur _TOTAL_ &eacute;l&eacute;ments",
+                        "sInfoEmpty": "Affichage de l'&eacute;leacute;ment 0 &agrave; 0 sur 0 &eacute;l&eacute;ments",
+                        "sInfoFiltered": "(filtr&eacute; de _MAX_ &eacute;l&eacute;ments au total)",
+                        "sInfoPostFix": "",
+                        "sLoadingRecords": "Chargement en cours...",
+                        "sZeroRecords": "Aucun &eacute;l&eacute;ment &agrave; afficher",
+                        "sEmptyTable": "Aucune donn&eacute;e disponible dans le tableau",
+                        "oPaginate": {
+                            "sFirst": "Premier",
+                            "sPrevious": "Pr&eacute;c&eacute;dent",
+                            "sNext": "Suivant",
+                            "sLast": "Dernier"
+                        },
+                        "oAria": {
+                            "sSortAscending": ": activer pour trier la colonne par ordre croissant",
+                            "sSortDescending": ": activer pour trier la colonne par ordre d&eacute;croissant"
+                        }
+                    },
+                });
+                table.on('click', 'th', function() {
+                    let tableID = table.attr('id');
+                    $("#" + table.attr('id') + " th").addClass("sorting")
+                    //$(this).removeClass("sorting")
+                });
+            }
+        }
+
+        // $('#' + tableID).trigger("wb-init.wb-tables")
+        // $( ".wb-tables" ).trigger( "wb-init.wb-tables" );
     }
     //#endregion
 }

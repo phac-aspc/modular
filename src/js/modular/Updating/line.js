@@ -43,6 +43,7 @@ export class LineGraph {
     #table;
     #tableCaption;
     #tableSummary = d3.select('html').attr('lang') == "fr" ? "Texte descriptif" : "Text description";
+    #tableOrder;
     #figureAriaLabel = "Chart";
     #figureAriaDescription = 'Chart description';
 
@@ -57,7 +58,11 @@ export class LineGraph {
     #displayUncertainties = false;
     #interactive = false;
     #hoverFade = false;
+    #captionAbove = false;
 
+    #decimalPlaces = 1;
+    #decimalType = 'round'
+    
     #upperUncertainty;
     #lowerUncertainty;
     #uncertaintyWidth = 8;
@@ -65,6 +70,8 @@ export class LineGraph {
     #cAxisTickSkip = 0;
     #cAxisInitialHeight = 45;
     #cAxisDrop = 45;
+    
+    #fixedMinValue;
 
     #width = 720;
     #height = 480;
@@ -111,7 +118,9 @@ export class LineGraph {
 
     //functions/callbacks
     #tableHeaderFunction;
+    #tableCellFunction;
     #nTickFormat;
+    #tableDataSortFunction;
 
     // =============== CHAINING METHODS (get/set) ================= //
     data(inputData) {
@@ -176,6 +185,15 @@ export class LineGraph {
     //         }
     //     }
     // }
+    fixedMinValue(input) {
+        if (arguments.length === 0) {
+            return this.#fixedMinValue;
+        }
+        else {
+            this.#fixedMinValue = input
+            return this;
+        }
+    }
     cSeries(inputKeys) {
         /*
         Parameters 
@@ -846,6 +864,25 @@ export class LineGraph {
             }
         }
     }
+    tableOrder(input) {
+        /*
+          the order property of data tables, array of arrays for each column.
+          ex:
+          input = [
+            [0, 'asc'],
+            [1, 'asc']
+            
+          ]
+          based on https://datatables.net/reference/option/order
+        */
+        if (arguments.length === 0) {
+            return this.#tableOrder;
+        }
+        else {
+            this.#tableOrder = input;
+            return this;
+        }
+    }
     figureAriaLabel(input) {
         if (arguments.length === 0) {
             return this.#figureAriaLabel;
@@ -1284,6 +1321,29 @@ export class LineGraph {
             }
         }
     }
+    captionAbove(inputToggle) {
+        /*
+        Parameters 
+        ----------------
+        inputToggle (type: bool)
+          - True to make the graph tick text wrap/shrink to fit size.
+        */
+
+        if (arguments.length === 0) {
+            return this.#captionAbove;
+        }
+        else {
+            const validBool = (typeof inputToggle == typeof true);
+
+            if (validBool) {
+                this.#captionAbove = inputToggle;
+                return this;
+            }
+            else {
+                console.error('captionAbove must be a boolean');
+            }
+        }
+    }
     interactive(inputToggle) {
         /*
         Parameters 
@@ -1335,6 +1395,24 @@ export class LineGraph {
         }
         else {
             this.#tableHeaderFunction = input
+            return this;
+        }
+    }
+    tableCellFunction(input) {
+        if (arguments.length === 0) {
+            return this.#tableCellFunction;
+        }
+        else {
+            this.#tableCellFunction = input
+            return this;
+        }
+    }
+    tableDataSortFunction(input) {
+        if (arguments.length === 0) {
+            return this.#tableDataSortFunction;
+        }
+        else {
+            this.#tableDataSortFunction = input
             return this;
         }
     }
@@ -1452,6 +1530,10 @@ export class LineGraph {
             //     return parseFloat(d[this.#nKey])
             return parseFloat(d[this.#nKey])
         });
+        
+        if (!isNaN(this.#fixedMinValue)) {
+            this.#min = this.#fixedMinValue;
+        }
 
         // console.log("min", this.#min)
         // console.log("max", this.#max)
@@ -1640,11 +1722,22 @@ export class LineGraph {
         if (this.#cAxisTickSkip > 0) {
             cAxisOptions['tickValues'] = this.#cScale.domain().filter((d, i) => i % this.#cAxisTickSkip === 0)
         }
-        if (this.#nTickFormat){
-          nAxisOptions["tickFormat"] = this.#nTickFormat;
+        if (this.#nTickFormat) {
+            nAxisOptions["tickFormat"] = this.#nTickFormat;
         }
 
         this.initAxes(cAxisOptions, nAxisOptions, sAxisOptions);
+        return this;
+    }
+    clear() {
+        /* 
+        Clears all contents of the SVG container, wrapper
+        */
+
+        this.#container
+            .selectAll("*")
+            .remove();
+
         return this;
     }
     render() {
@@ -1817,62 +1910,6 @@ export class LineGraph {
         this.#renderFancyAxes(axes, h)
 
     }
-    // #updateAxes() {
-    //     const that = this;
-    //     const axes = this.#container.select(".axes")
-
-    //     // update vertical axis
-    //     const v = 'n';
-
-    //     let vText = []
-    //     axes
-    //         .select(`.${v}`)
-    //         .selectAll('.tick text')
-    //         .each(el => vText.push(el))
-
-    //     // console.log(hText, this.#cScale.domain())
-
-    //     axes
-    //         .select(`.${v}`)
-    //         .transition().duration(this.#transitionDuration)
-    //         .call(this.#axisGens[v]);
-
-
-    //     // update horizontal axis
-    //     const h = 'c';
-
-    //     const height = this.#height - this.#margins.b
-
-    //     let hText = []
-    //     axes
-    //         .select(`.${h}`)
-    //         .selectAll('.tick text')
-    //         .each(el => hText.push(el))
-
-    //     // console.log(hText, this.#cScale.domain())
-
-    //     if (hText.join("") != this.#cScale.domain().join("")) {
-    //         let hAxis = axes
-    //             .select(`.${h}`)
-    //             .call(this.#axisGens[h])
-    //         hAxis
-    //             .selectAll(".tick text")
-    //         // .call(this.#wrap, this.#cScale.bandwidth() + this.#cScale.padding())
-    //         // .call(this.#fitToConstraints, this.#cAxisTitleSpacing, this)
-
-    //         hAxis
-    //             .selectAll(".tick text")
-    //             .style("opacity", 0)
-    //             .transition().duration(this.#transitionDuration)
-    //             .style("opacity", 1)
-    //     }
-    //     else {
-    //         axes
-    //             .select(`.${h}`)
-    //             .transition().duration(this.#transitionDuration)
-    //             .call(this.#axisGens[h]);
-    //     }
-    // }
     #updateAxes() {
         const that = this;
         const axes = this.#axesGroup;
@@ -2981,6 +3018,10 @@ export class LineGraph {
             text.attr("transform", `translate(0,${-bounds.height/2 + fontSize})`)
         })
     }
+    #round(number) {
+        let multiplier = Math.pow(10, this.#decimalPlaces)
+        return Math.round(number * multiplier) / multiplier
+    }
     #addTable() {
         let data = this.#data;
         // console.log('tableData', this.#data)
@@ -3006,13 +3047,26 @@ export class LineGraph {
 
 
         tableDetails.append("summary").text(this.#tableSummary)
+        
+        // visual caption
+        if (this.#tableCaption && this.#captionAbove)
+            tableDetails.append('p')
+            .attr('aria-hidden', true)
+            .attr('class', 'caption')
+            .text(this.#tableCaption)
+            
         const tableContainer = tableDetails.append("div").attr("class", "table-responsive")
         const table = tableContainer.append("table")
             // .attr('id', tableID)
             .attr("class", "wb-table table table-bordered table-striped table-hover")
 
-        if (this.#tableCaption)
-            table.append('caption').text(this.#tableCaption)
+        if (this.#tableCaption) {
+            let caption = table.append('caption')
+                .text(this.#tableCaption)
+
+            caption.classed('wb-inv', this.#captionAbove)
+        }
+
         const tr = table.append('thead').append('tr').attr('class', 'bg-primary')
         // let tableArr = this.#data.columns;
         let tableArr = [...this.#cSeries]
@@ -3030,6 +3084,7 @@ export class LineGraph {
         tableArr.map(el => {
             tr.append('th')
                 // .style("vertical-align", "top").attr('scope', 'col')
+
                 .text(() => {
                     return this.#tableHeaderFunction ? this.#tableHeaderFunction(el) : el
                 })
@@ -3041,44 +3096,75 @@ export class LineGraph {
             let tr = tbody.append("tr")
 
             tableArr.map(el => {
-                tr.append('td').text(row[el])
+                tr.append('td')
+                    .html(() => {
+                        let text = row[el]
+                        if (this.#tableCellFunction) {
+                            text = this.#tableCellFunction(text, row, el)
+                        }
+                        else if (!isNaN(text) && el === this.#nKey) {
+                            let value = parseFloat(text)
+                            value = this.#round(value)
+                            if (this.#decimalType == "fixed") {
+                                // value = value.toFixed(this.#decimalPlaces)
+                                value = d3.format(`,.${this.#decimalPlaces}f`)(value)
+                            }
+                            return value;
+                        }
+
+                        return text
+                    })
             })
         })
+        
+
+        let tableOrder;
+        if (this.#tableOrder) {
+            tableOrder = this.#tableOrder;
+        }
+        else {
+            // tableOrder = [];
+            tableOrder = [0, 'asc'];
+            // tableArr.map((el, i) => tableOrder.push([i, 'asc']))
+        }
 
         let language = d3.select('html').attr('lang');
-    	if (language == 'en'){
-    		$(table.node()).DataTable();
-    	}
-    	else{		
-				$(table.node()).DataTable({
-					"language": {
-						"sProcessing":     "Traitement en cours...",
-						"sSearch":         "Rechercher&nbsp;:",
-						"sLengthMenu":     "Afficher _MENU_ &eacute;l&eacute;ments",
-						"sInfo":           "Affichage de l'&eacute;lement _START_ &agrave; _END_ sur _TOTAL_ &eacute;l&eacute;ments",
-						"sInfoEmpty":      "Affichage de l'&eacute;lement 0 &agrave; 0 sur 0 &eacute;l&eacute;ments",
-						"sInfoFiltered":   "(filtr&eacute; de _MAX_ &eacute;l&eacute;ments au total)",
-						"sInfoPostFix":    "",
-						"sLoadingRecords": "Chargement en cours...",
-						"sZeroRecords":    "Aucun &eacute;l&eacute;ment &agrave; afficher",
-						"sEmptyTable":     "Aucune donn&eacute;e disponible dans le tableau",
-						"oPaginate": {
-							"sFirst":      "Premier",
-							"sPrevious":   "Pr&eacute;c&eacute;dent",
-							"sNext":       "Suivant",
-							"sLast":       "Dernier"
-						},
-						"oAria": {
-							"sSortAscending":  ": activer pour trier la colonne par ordre croissant",
-							"sSortDescending": ": activer pour trier la colonne par ordre d&eacute;croissant"
-						}
-					},
-				});
-				table.on('click', 'th', function() {
-					let tableID = table.attr('id');
-					$("#" + table.attr('id') + " th").addClass("sorting")
-					//$(this).removeClass("sorting")
-				});			
-		}
+        if (language == 'en') {
+            $(table.node()).DataTable({
+                "order": tableOrder
+            });
+        }
+        else {
+            $(table.node()).DataTable({
+                "order": tableOrder,
+                "language": {
+                    "sProcessing": "Traitement en cours...",
+                    "sSearch": "Rechercher&nbsp;:",
+                    "sLengthMenu": "Afficher _MENU_ &eacute;l&eacute;ments",
+                    "sInfo": "Affichage de l'&eacute;lement _START_ &agrave; _END_ sur _TOTAL_ &eacute;l&eacute;ments",
+                    "sInfoEmpty": "Affichage de l'&eacute;lement 0 &agrave; 0 sur 0 &eacute;l&eacute;ments",
+                    "sInfoFiltered": "(filtr&eacute; de _MAX_ &eacute;l&eacute;ments au total)",
+                    "sInfoPostFix": "",
+                    "sLoadingRecords": "Chargement en cours...",
+                    "sZeroRecords": "Aucun &eacute;l&eacute;ment &agrave; afficher",
+                    "sEmptyTable": "Aucune donn&eacute;e disponible dans le tableau",
+                    "oPaginate": {
+                        "sFirst": "Premier",
+                        "sPrevious": "Pr&eacute;c&eacute;dent",
+                        "sNext": "Suivant",
+                        "sLast": "Dernier"
+                    },
+                    "oAria": {
+                        "sSortAscending": ": activer pour trier la colonne par ordre croissant",
+                        "sSortDescending": ": activer pour trier la colonne par ordre d&eacute;croissant"
+                    }
+                },
+            });
+            table.on('click', 'th', function() {
+                let tableID = table.attr('id');
+                $("#" + table.attr('id') + " th").addClass("sorting")
+                //$(this).removeClass("sorting")
+            });
+        }
     }
 }

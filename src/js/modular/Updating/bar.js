@@ -36,6 +36,7 @@ Also, the following fields are useful to adjust:
 export class BarGraph {
   // =============== DECLARE FIELDS ===================
   #data;
+  #dataValid = true;
   #cSeries;
   #cKeys;
   #nKey; //only one key now
@@ -55,14 +56,28 @@ export class BarGraph {
   #categoryKey;
   #categories;
 
+  #lod;
+
   #categoryLookup = {}
   #categoryReverseLookup = {}
   #graphTitle;
   #cAxisTitle;
+  #cAxisTickSkip = 0;
   #nAxisTitle;
+  #nAxisTickNumber;
+  #nAxisNice = false;
 
   #cAxisTitleSpacing = 50;
   #nAxisTitleSpacing = 60;
+  // #splitRegex = /\s+/;
+
+  #labelSize;
+  #validLabelPositions = ['top', 'middle', 'bottom'];
+  #labelPosition;
+
+  #maxPadding = 0;
+
+  #hasRendered = false;
 
   #vertical = false;
   #grouped = false;
@@ -70,6 +85,7 @@ export class BarGraph {
   #specificTooltip = false;
   #barLabels = false;
   #alwaysDisplayBarLabels = false;
+  #displayStackedSums = false;
   #interactive = false;
   #loadAnimation = false; // functionality currently removed (can't toggle it off)
   #gridlines = false;
@@ -84,40 +100,63 @@ export class BarGraph {
   #detectLegendSpacing = false;
   #addCustomGroup = false;
   #captionAbove = false;
+  #interactiveFixedAxis = false;
+  #isDataTable = true;
 
   #legendHoverFade = false;
   #barHoverFade = false;
 
+  #htmlLegendHideSingle = false;
+
+  #wholeNumberTicks = false;
+
+  #isFrench = d3.select('html').attr('lang') == "fr";
+
   #upperUncertainty;
   #lowerUncertainty;
   #uncertaintyWidth = 8;
+
+  #fitTickText_min = 0;
 
   #averageLines;
   #averageLinesColours = ["black", "red", "orange"]
   #averageLinesType = ["solid", "dashed", "dashed"]
   #averageLinesLegendText;
 
-  #decimalPlaces;
+  #decimalPlaces = 0;
   #decimalType = 'round';
+
+  #fixedMinValue;
+  #fixedMaxValue;
 
   #transitionDuration = 1000;
 
   //formatters
   #tableHeaderFunction;
   #tableCellFunction;
+  #tableDataSortFunction;
   #tooltipFunction;
   #nTickFormat;
+  #cTickFormat;
+  #labelFormat;
+  #displayLabelFunction;
+  #rectFillFunction;
+
+  #categorySort;
 
   //callbacks
   #callbackClick;
   #callbackHover;
   #callbackLegendHover;
+  #callbackLegendClick;
 
   //Accessibility
-  #figureAriaLabel = "Bargraph";
-  #figureAriaDescription = 'Contains different bars. Press the "Enter" key to tab through the bar groups, and enter again to tab through bars within a group. To exit the graph, either tab through all the groups or press the "Escape" key';
+  #figureAriaLabel = d3.select('html').attr('lang') == "fr" ? "Bargraphe" : "Bargraph";
+  #figureAriaDescription = d3.select('html').attr('lang') == "fr" ? "Contient un bargraphe. Appuyez sur la touche « Retour » pour parcourir les groupes de barres, et sur « Retour » à nouveau pour parcourir les barres d'un groupe. Pour quitter le graphique, parcourez tous les groupes ou appuyez sur la touche « Échap »." : 'Contains a bargraph. Press the "Return" key to tab through the bar groups, and "Return" again to tab through bars within a group. To exit the graph, either tab through all the groups or press the "Escape" key.';
 
-  // #logMin = 0.001;
+
+  #noDataAvailable = d3.select('html').attr('lang') == "fr" ? "Aucune donnée disponible" : "No data available"
+  #logMin = 1;
   #min;
   #max;
 
@@ -136,10 +175,15 @@ export class BarGraph {
   #averageGroup;
   #customGroup;
 
+  #htmlLegend;
+
+  //table stuff
   #table;
   #tableCaption;
   #tableSummary = d3.select('html').attr('lang') == "fr" ? "Texte descriptif" : "Text description";
-
+  #tableOrder;
+  #tableColumns;
+  #tableDataOverwrite;
 
   #axisGens;
   #stackGen;
@@ -149,10 +193,11 @@ export class BarGraph {
   //private
   #proportionalStack;
 
+  //scales
   #cScales = [];
   #nScale;
-  #selectedNScale;
   #colourScale;
+  #noCategoryColourScale;
 
   // #surGroups = [];
   #surKeys = [];
@@ -169,15 +214,18 @@ export class BarGraph {
   #subPadding;
   #cPaddingSeries;
 
+  #minBarSize = 0.1;
   #barWidth;
   #legendRadius = 8;
   #legendTextOffset = 15;
   #legendCircleSpacing = 28;
+  #legendSecondaryCircleSpacing = 28;
   #legendSpacingFromGraph = 20;
   #legendOrientation = 'v';
   #legendPosition;
   #legendItemWrapCounter;
   #legendInteractionType = 'toggle';
+  #legendReverse = false;
 
   //#region =============== CHAINING METHODS - with validation ===================
   data(inputData) {
@@ -208,13 +256,44 @@ export class BarGraph {
         }
       }
 
-      // Set field
+      this.#data = inputData;
       if (nonEmptyArray && validElements) {
-        this.#data = inputData;
+        this.#dataValid = true;
+      }
+      else {
+        this.#dataValid = false;
+      }
+      return this;
+
+      // // Set field
+      // if (nonEmptyArray && validElements) {
+
+      // }
+      // else {
+      //     console.error('Data must be an array of object(s) with 2 or more fields');
+      // }
+    }
+  }
+  isDataTable(inputToggle) {
+    /*
+    Parameters 
+    ----------------
+    inputToggle (type: bool)
+      - True to make the graph tick text wrap/shrink to fit size.
+    */
+
+    if (arguments.length === 0) {
+      return this.#isDataTable;
+    }
+    else {
+      const validBool = (typeof inputToggle == typeof true);
+
+      if (validBool) {
+        this.#isDataTable = inputToggle;
         return this;
       }
       else {
-        console.error('Data must be an array of object(s) with 2+ fields');
+        console.error('isDataTable must be a boolean');
       }
     }
   }
@@ -239,6 +318,30 @@ export class BarGraph {
       }
       else {
         console.error('nKey must be a non-empty string');
+      }
+    }
+  }
+  lod(inputKey) {
+    /*
+    Parameters 
+    ----------------
+    inputKey (type: string)
+      - A string representing a key that the data field has. 
+      - This string should indicate the key (data header) for the lod (limit of detection) key
+    */
+    if (arguments.length === 0) {
+      return this.#lod;
+    }
+    else {
+
+      const validString = (typeof inputKey == typeof 'abc') && inputKey;
+
+      if (validString) {
+        this.#lod = inputKey;
+        return this;
+      }
+      else {
+        console.error('lod must be a non-empty string');
       }
     }
   }
@@ -287,20 +390,36 @@ export class BarGraph {
       - A string representing a key that the data field has. 
       - This string should indicate the key (data header) for the dependent variable
     */
+    // if (arguments.length === 0) {
+    //   return this.#categoryKey;
+    // }
+    // else {
+
+    //   const validString = (typeof inputKey == typeof 'abc') && inputKey;
+
+    //   if (validString) {
+    //     this.#categoryKey = inputKey;
+    //     return this;
+    //   }
+    //   else {
+    //     console.error('categoryKey must be a non-empty string');
+    //   }
+    // }
     if (arguments.length === 0) {
       return this.#categoryKey;
     }
     else {
-
-      const validString = (typeof inputKey == typeof 'abc') && inputKey;
-
-      if (validString) {
-        this.#categoryKey = inputKey;
-        return this;
-      }
-      else {
-        console.error('categoryKey must be a non-empty string');
-      }
+      this.#categoryKey = inputKey;
+      return this;
+    }
+  }
+  categories(inputKey) {
+    if (arguments.length === 0) {
+      return this.#categories;
+    }
+    else {
+      this.#categories = inputKey;
+      return this;
     }
   }
   selectedCategories(inputKeys) {
@@ -592,6 +711,48 @@ export class BarGraph {
       }
     }
   }
+  cAxisTickSkip(input) {
+    /*
+    Parameters 
+    ----------------
+    input (type: number)
+      - A number for the number of ticks skipped after the first. Display, skip n, display, skip n, etc.
+    */
+    if (arguments.length === 0) {
+      return this.#cAxisTickSkip;
+    }
+    else {
+      const validNum = (typeof input == typeof 5) &&
+        (input >= 0);
+
+      if (validNum) {
+        this.#cAxisTickSkip = input;
+        return this;
+      }
+      else {
+        console.error('cAxisTickSkip must be a number');
+      }
+    }
+  }
+  nAxisTickNumber(input) {
+    if (arguments.length === 0) {
+      return this.#nAxisTickNumber;
+    }
+    else {
+      this.#nAxisTickNumber = input;
+      return this;
+    }
+  }
+  nAxisNice(input) {
+    if (arguments.length === 0) {
+      return this.#nAxisNice;
+    }
+    else {
+      this.#nAxisNice = input;
+      return this;
+    }
+  }
+
   decimalPlaces(input) {
     /*
     Parameters 
@@ -748,6 +909,29 @@ export class BarGraph {
       }
     }
   }
+
+  wholeNumberTicks(inputToggle) {
+    /*
+    Parameters 
+    ----------------
+    inputToggle (type: bool)
+      - True to make the graph have wholeNumberTicks. False otherwise.
+    */
+    if (arguments.length === 0) {
+      return this.#wholeNumberTicks;
+    }
+    else {
+      const validBool = (typeof inputToggle == typeof true);
+
+      if (validBool) {
+        this.#wholeNumberTicks = inputToggle;
+        return this;
+      }
+      else {
+        console.error('wholeNumberTicks must be a boolean');
+      }
+    }
+  }
   alwaysDisplayBarLabels(inputToggle) {
     /*
     Parameters 
@@ -770,6 +954,28 @@ export class BarGraph {
       }
     }
   }
+  displayStackedSums(inputToggle) {
+    /*
+    Parameters 
+    ----------------
+    inputToggle (type: bool)
+      - True to make the graph have StackedSums. False otherwise.
+    */
+    if (arguments.length === 0) {
+      return this.#displayStackedSums;
+    }
+    else {
+      const validBool = (typeof inputToggle == typeof true);
+
+      if (validBool) {
+        this.#displayStackedSums = inputToggle;
+        return this;
+      }
+      else {
+        console.error('displayStackedSums must be a boolean');
+      }
+    }
+  }
   interactive(inputToggle) {
     /*
     Parameters 
@@ -789,6 +995,28 @@ export class BarGraph {
       }
       else {
         console.error('interactive must be a boolean');
+      }
+    }
+  }
+  interactiveFixedAxis(inputToggle) {
+    /*
+    Parameters 
+    ----------------
+    inputToggle (type: bool)
+      - True to make the graph not change the nAxis on interaction. False otherwise.
+    */
+    if (arguments.length === 0) {
+      return this.#interactiveFixedAxis;
+    }
+    else {
+      const validBool = (typeof inputToggle == typeof true);
+
+      if (validBool) {
+        this.#interactiveFixedAxis = inputToggle;
+        return this;
+      }
+      else {
+        console.error('interactiveFixedAxis must be a boolean');
       }
     }
   }
@@ -926,6 +1154,29 @@ export class BarGraph {
       }
       else {
         console.error('hideLegendText must be a boolean');
+      }
+    }
+  }
+  htmlLegendHideSingle(inputToggle) {
+    /*
+    Parameters 
+    ----------------
+    inputToggle (type: bool)
+      - True to make the graph htmlLegendHideSingle
+    */
+
+    if (arguments.length === 0) {
+      return this.#htmlLegendHideSingle;
+    }
+    else {
+      const validBool = (typeof inputToggle == typeof true);
+
+      if (validBool) {
+        this.#htmlLegendHideSingle = inputToggle;
+        return this;
+      }
+      else {
+        console.error('htmlLegendHideSingle must be a boolean');
       }
     }
   }
@@ -1184,6 +1435,28 @@ export class BarGraph {
       }
     }
   }
+  legendSecondaryCircleSpacing(inputSpacing) {
+    /*
+    Parameters 
+    ----------------
+    inputSpacing (type: number)
+      - A number for the spacing between legend circles.
+    */
+    if (arguments.length === 0) {
+      return this.#legendSecondaryCircleSpacing;
+    }
+    else {
+      const validNum = (typeof inputSpacing == typeof 5);
+
+      if (validNum) {
+        this.#legendSecondaryCircleSpacing = inputSpacing;
+        return this;
+      }
+      else {
+        console.error('legendSecondaryCircleSpacing must be a number');
+      }
+    }
+  }
   legendSpacingFromGraph(inputSpacing) {
     /*
     Parameters 
@@ -1217,7 +1490,7 @@ export class BarGraph {
       return this.#legendItemWrapCounter;
     }
     else {
-      const validNum = (typeof inputSpacing == typeof 5);
+      const validNum = inputSpacing === undefined || (typeof inputSpacing == typeof 5);
 
       if (validNum) {
         this.#legendItemWrapCounter = inputSpacing;
@@ -1242,7 +1515,7 @@ export class BarGraph {
     }
     else {
 
-      const validString = (typeof inputKey == typeof 'abc') && inputKey;
+      const validString = inputKey === undefined || ((typeof inputKey == typeof 'abc') && inputKey);
 
       if (validString) {
         this.#upperUncertainty = inputKey;
@@ -1266,7 +1539,7 @@ export class BarGraph {
     }
     else {
 
-      const validString = (typeof inputKey == typeof 'abc') && inputKey;
+      const validString = inputKey === undefined || ((typeof inputKey == typeof 'abc') && inputKey);
 
       if (validString) {
         this.#lowerUncertainty = inputKey;
@@ -1382,6 +1655,32 @@ export class BarGraph {
       }
     }
   }
+  fixedMinValue(input) {
+    if (arguments.length === 0) {
+      return this.#fixedMinValue;
+    }
+    else {
+      const validNum = input === undefined || ((typeof input == typeof 5) &&
+        (input >= 0));
+
+      if (validNum) {
+        this.#fixedMinValue = input;
+        return this;
+      }
+      else {
+        console.error('fixedMinValue must be a non-negative number');
+      }
+    }
+  }
+  fixedMaxValue(input) {
+    if (arguments.length === 0) {
+      return this.#fixedMaxValue;
+    }
+    else {
+      this.#fixedMaxValue = input
+      return this;
+    }
+  }
   barWidth(inputBarWidth) {
     /*
     Parameters 
@@ -1393,8 +1692,8 @@ export class BarGraph {
       return this.#barWidth;
     }
     else {
-      const validNum = (typeof inputBarWidth == typeof 5) &&
-        (inputBarWidth >= 0);
+      const validNum = inputBarWidth === undefined || ((typeof inputBarWidth == typeof 5) &&
+        (inputBarWidth >= 0));
 
       if (validNum) {
         this.#barWidth = inputBarWidth;
@@ -1402,6 +1701,29 @@ export class BarGraph {
       }
       else {
         console.error('barWidth must be a non-negative number');
+      }
+    }
+  }
+  minBarSize(inputBarWidth) {
+    /*
+    Parameters 
+    ----------------
+    inputBarWidth (type: number)
+      - A non-negative number for the width of bars.
+    */
+    if (arguments.length === 0) {
+      return this.#minBarSize;
+    }
+    else {
+      const validNum = (typeof inputBarWidth == typeof 5) &&
+        (inputBarWidth >= 0);
+
+      if (validNum) {
+        this.#minBarSize = inputBarWidth;
+        return this;
+      }
+      else {
+        console.error('minBarSize must be a non-negative number');
       }
     }
   }
@@ -1521,10 +1843,10 @@ export class BarGraph {
       // Set fields
       if (validNums) {
         this.#margins = {
-          l: inputMargins[3],
-          r: inputMargins[1],
           t: inputMargins[0],
-          b: inputMargins[2]
+          r: inputMargins[1],
+          b: inputMargins[2],
+          l: inputMargins[3]
         };
         return this;
       }
@@ -1583,8 +1905,8 @@ export class BarGraph {
       return this.#subPadding;
     }
     else {
-      const validNum = (typeof inputSubPadding == typeof 5) &&
-        (inputSubPadding <= 1) && (inputSubPadding >= 0);
+      const validNum = inputSubPadding === undefined || ((typeof inputSubPadding == typeof 5) &&
+        (inputSubPadding <= 1) && (inputSubPadding >= 0));
 
       if (validNum) {
         this.#subPadding = inputSubPadding;
@@ -1607,7 +1929,7 @@ export class BarGraph {
       return this.#tableCaption;
     }
     else {
-      const validString = (typeof inputCaption == typeof 'abc') && inputCaption;
+      const validString = inputCaption === undefined || ((typeof inputCaption == typeof 'abc') && inputCaption);
 
       if (validString) {
         this.#tableCaption = inputCaption;
@@ -1641,6 +1963,34 @@ export class BarGraph {
       }
     }
   }
+  tableOrder(input) {
+    /*
+      the order property of data tables, array of arrays for each column.
+      ex:
+      input = [
+        [0, 'asc'],
+        [1, 'asc']
+        
+      ]
+      based on https://datatables.net/reference/option/order
+    */
+    if (arguments.length === 0) {
+      return this.#tableOrder;
+    }
+    else {
+      this.#tableOrder = input;
+      return this;
+    }
+  }
+  tableColumns(input) {
+    if (arguments.length === 0) {
+      return this.#tableColumns;
+    }
+    else {
+      this.#tableColumns = input;
+      return this;
+    }
+  }
 
   // NO VALIDATION chaining methods (read: bugs are your responsibility)
   axisGens(inputAxes) {
@@ -1655,7 +2005,7 @@ export class BarGraph {
       return this.#axisGens;
     }
     else {
-      this.#axisGens = { c: inputAxes[0], n: inputAxes[1] };
+      this.#axisGens = { c: inputAxes.c, n: inputAxes.n };
       return this;
     }
   }
@@ -1721,21 +2071,6 @@ export class BarGraph {
       return this;
     }
   }
-  selectedNScale(inputNScale) {
-    /*
-    Parameters 
-    ----------------
-    inputNScale (type: function)
-      - A d3.scale function that will be used to set the height of the bars
-    */
-    if (arguments.length === 0) {
-      return this.#selectedNScale;
-    }
-    else {
-      this.#selectedNScale = inputNScale;
-      return this;
-    }
-  }
   cSubScale(inputCSubScale) {
     /*
     Parameters 
@@ -1756,7 +2091,7 @@ export class BarGraph {
     /*
     Parameters 
     ----------------
-    inputCSubScale (type: function)
+    inputColourScale (type: function)
       - A d3.scaleOrdinal function that will be used to colour the bars.
     */
     if (arguments.length === 0) {
@@ -1764,6 +2099,37 @@ export class BarGraph {
     }
     else {
       this.#colourScale = inputColourScale;
+      return this;
+    }
+  }
+  noCategoryColourScale(inputColourScale) {
+    /*
+    Parameters 
+    ----------------
+    inputColourScale (type: function)
+      - A d3.scaleOrdinal function that will be used to colour the bars.
+    */
+    if (arguments.length === 0) {
+      return this.#noCategoryColourScale;
+    }
+    else {
+      this.#noCategoryColourScale = inputColourScale;
+      return this;
+    }
+  }
+  htmlLegend(input) {
+    /*
+    Parameters 
+    ----------------
+    inputContainer (type: D3.js selection)
+      - A SVG DOM element to render the html legend in 
+        (inputted as a d3.js selection)
+    */
+    if (arguments.length === 0) {
+      return this.#htmlLegend;
+    }
+    else {
+      this.#htmlLegend = input;
       return this;
     }
   }
@@ -1856,6 +2222,15 @@ export class BarGraph {
     }
     else {
       this.#table = inputTable;
+      return this;
+    }
+  }
+  fitTickText_min(input) {
+    if (arguments.length === 0) {
+      return this.#fitTickText_min;
+    }
+    else {
+      this.#fitTickText_min = input;
       return this;
     }
   }
@@ -1957,6 +2332,15 @@ export class BarGraph {
       return this;
     }
   }
+  callbackLegendClick(input) {
+    if (arguments.length === 0) {
+      return this.#callbackLegendClick;
+    }
+    else {
+      this.#callbackLegendClick = input
+      return this;
+    }
+  }
 
   tableHeaderFunction(input) {
     if (arguments.length === 0) {
@@ -1976,12 +2360,85 @@ export class BarGraph {
       return this;
     }
   }
+  tableDataSortFunction(input) {
+    if (arguments.length === 0) {
+      return this.#tableDataSortFunction;
+    }
+    else {
+      this.#tableDataSortFunction = input
+      return this;
+    }
+  }
+  //amending language, used to be this but its not consistent with line.js, but incase people still use it
+  tableDataSort(input) {
+    if (arguments.length === 0) {
+      return this.#tableDataSortFunction;
+    }
+    else {
+      this.#tableDataSortFunction = input
+      return this;
+    }
+  }
+  tableDataOverwrite(input) {
+    if (arguments.length === 0) {
+      return this.#tableDataOverwrite;
+    }
+    else {
+      this.#tableDataOverwrite = input
+      return this;
+    }
+  }
   nTickFormat(input) {
     if (arguments.length === 0) {
       return this.#nTickFormat;
     }
     else {
-      this.#nTickFormat = input
+      this.#nTickFormat = input;
+      return this;
+    }
+  }
+  cTickFormat(input) {
+    if (arguments.length === 0) {
+      return this.#cTickFormat;
+    }
+    else {
+      this.#cTickFormat = input;
+      return this;
+    }
+  }
+  labelFormat(input) {
+    if (arguments.length === 0) {
+      return this.#labelFormat;
+    }
+    else {
+      this.#labelFormat = input;
+      return this;
+    }
+  }
+  displayLabelFunction(input) {
+    if (arguments.length === 0) {
+      return this.#displayLabelFunction;
+    }
+    else {
+      this.#displayLabelFunction = input;
+      return this;
+    }
+  }
+  rectFillFunction(input) {
+    if (arguments.length === 0) {
+      return this.#rectFillFunction;
+    }
+    else {
+      this.#rectFillFunction = input;
+      return this;
+    }
+  }
+  categorySort(input) {
+    if (arguments.length === 0) {
+      return this.#categorySort;
+    }
+    else {
+      this.#categorySort = input;
       return this;
     }
   }
@@ -1991,6 +2448,75 @@ export class BarGraph {
     }
     else {
       this.#tooltipFunction = input
+      return this;
+    }
+  }
+  hasRendered(input) {
+    if (arguments.length === 0) {
+      return this.#hasRendered;
+    }
+    else {
+      this.#hasRendered = input
+      return this;
+    }
+  }
+  maxPadding(input) {
+    if (arguments.length === 0) {
+      return this.#maxPadding;
+    }
+    else {
+      this.#maxPadding = input
+      return this;
+    }
+  }
+  labelSize(input) {
+    if (arguments.length === 0) {
+      return this.#labelSize;
+    }
+    else {
+      this.#labelSize = input
+      return this;
+    }
+  }
+  labelPosition(input) {
+    /*
+    Parameters 
+    ----------------
+    input (type: char)
+      - A number for the spacing between the graph and the legend.
+    */
+    let accepted = this.#validLabelPositions;
+
+    if (arguments.length === 0) {
+      return this.#labelPosition;
+    }
+    else {
+      const valid = accepted.includes(input);
+
+      if (valid) {
+        this.#labelPosition = input;
+        return this;
+      }
+      else {
+        console.error('labelPosition must be one of: ' + this.#validLabelPositions);
+      }
+    }
+  }
+  noDataAvailable(input) {
+    if (arguments.length === 0) {
+      return this.#noDataAvailable;
+    }
+    else {
+      this.#noDataAvailable = input
+      return this;
+    }
+  }
+  legendReverse(input) {
+    if (arguments.length === 0) {
+      return this.#legendReverse;
+    }
+    else {
+      this.#legendReverse = input
       return this;
     }
   }
@@ -2011,6 +2537,10 @@ export class BarGraph {
     undefined
     
     */
+    
+    if (!this.#container) {
+      this.#container = this.#wrapper.append('svg')
+    }
 
     this.#container
       // .attr('height', this.#height)
@@ -2020,6 +2550,20 @@ export class BarGraph {
       .attr('aria-label', this.#figureAriaLabel)
       .attr('aria-description', this.#figureAriaDescription)
       .attr('tabindex', 0)
+
+    let noDataSelection = this.#container.selectAll('.noData');
+    if (noDataSelection.size() === 0) {
+      noDataSelection = this.#container.append('text')
+        .attr('class', 'noData')
+        .attr('opacity', 0)
+        .attr('display', 'none')
+        .attr('text-anchor', 'middle')
+        .attr('alignment-baseline', 'middle')
+        .attr('dominant-baseline', 'middle')
+        .attr('x', (this.#width + this.#margins.l - this.#margins.r) / 2)
+        .attr('y', (this.#height + this.#margins.t - this.#margins.b) / 2)
+        .text(this.#noDataAvailable)
+    }
   }
   initCategories() {
     let categories = [];
@@ -2029,6 +2573,15 @@ export class BarGraph {
         categories.push(cat)
       }
     })
+
+    if (this.#categorySort) {
+      this.#categories = this.#categorySort(categories);
+    }
+    else {
+      this.#categories = categories;
+    }
+    // console.log('categories', this.#categories)
+
     this.#categoryLookup = {};
     this.#categoryReverseLookup = {};
 
@@ -2036,7 +2589,7 @@ export class BarGraph {
       this.#categoryLookup[el] = "val" + i;
       this.#categoryReverseLookup["val" + i] = el;
     })
-    this.#categories = categories;
+
   }
   initData(categories = this.#categories) {
     /* 
@@ -2054,6 +2607,7 @@ export class BarGraph {
     
     */
 
+    // console.log(this.#data)
 
     this.#cKeys = this.#createCKeys(); // data
 
@@ -2066,11 +2620,13 @@ export class BarGraph {
     //make the data stacked
     if (!this.#grouped) {
       let createStackRow = (el) => {
+        let rowCategories = []
         let stackRow = { ...el[1][0] }
         delete stackRow[this.#nKey]
         delete stackRow[this.#categoryKey]
-        // console.log(el[1])
+
         el[1].map(el => {
+          rowCategories.push(el[this.#categoryKey])
           stackRow[el[this.#categoryKey]] = el[this.#nKey]
         })
         if (this.#proportional) {
@@ -2079,24 +2635,40 @@ export class BarGraph {
           categories.map(n => {
             total += +stackRow[n]
           })
-          categories.map(n => {
-            stackRow[n] = stackRow[n] / total * 100.0
+          // categories.map(n => {
+          //   stackRow[n] = stackRow[n] / total * 100.0
+          // })
+          rowCategories.map(n => {
+            if (categories.includes(n)) {
+              stackRow[n] = total === 0 ? 0 : stackRow[n] / total * 100.0
+            }
+            else {
+              stackRow[n] = 0
+            }
           })
           stackRow["total"] = total;
         }
 
+        // console.log(el[1])
         // console.log('row', stackRow)
-        el[1] = d3.stack().keys(categories)([stackRow])
+        // console.log(categories)
+        // console.log(rowCategories)
+        // el[1] = d3.stack().keys(categories)([stackRow])
+        el[1] = d3.stack().keys(rowCategories)([stackRow])
       }
+
+      this.#stackData = structuredClone(this.#groupData);
+      // console.log(this.#groupData);
 
       let levels = [];
       this.#cSeries.map((c, i) => {
+        // console.log(c)
         let row = []
         if (i == 0) {
           if (i == this.#cSeries.length - 1) {
-            this.#groupData.map(el => createStackRow(el))
+            this.#stackData.map(el => createStackRow(el))
           }
-          row = this.#groupData.map(el => el)
+          row = this.#stackData.map(el => el)
         }
         else {
           levels[i - 1].map(el => {
@@ -2110,11 +2682,11 @@ export class BarGraph {
         }
         levels[i] = row;
       })
-      // console.log('levels', levels)
-      this.#stackData = this.#groupData;
+
       if (this.#proportional) {
         this.#proportionalStack = this.#stackData
       }
+      // console.log(this.#stackData)
     }
   }
   initcScales() {
@@ -2189,13 +2761,29 @@ export class BarGraph {
       max = 1;
     }
 
+    if (this.#fixedMinValue) {
+      this.#min = this.#fixedMinValue;
+    }
+    this.#max = this.#max + this.#max * this.#maxPadding;
+    
+    if (this.#min == this.#max) {
+      this.#max = this.#max + 1;
+    }
+    
+    if (this.#fixedMaxValue) {
+      this.#max = this.#fixedMaxValue;
+    }
+
     // Create log/lin functions
     if (log && this.#grouped) {
       this.#nScale = d3
         .scaleLog()
-        // .domain([min > this.#logMin ? min : this.#logMin, max])
-        .domain([min, max])
-        .range([(this.#height - this.#margins.b), this.#margins.t]);
+        .domain([this.#logMin, this.#max])
+        // .domain([0, this.#max])
+        .range([(this.#height - this.#margins.b), this.#margins.t])
+      // .base(4)
+
+      // console.log(this.#nScale.domain(), this.#min)
     }
     else if (this.#proportional && !this.#grouped) {
       this.#nScale = d3
@@ -2206,7 +2794,7 @@ export class BarGraph {
     else {
       this.#nScale = d3
         .scaleLinear()
-        .domain([0, max])
+        .domain([0, this.#max])
         .range([(this.#height - this.#margins.b), this.#margins.t]);
     }
 
@@ -2214,12 +2802,17 @@ export class BarGraph {
     if (!this.#vertical) {
       if (log && this.#grouped) {
         this.#nScale = this.#nScale
-          .range([this.#margins.l, this.#width - this.#margins.l - this.#margins.r]);
+          // .range([this.#margins.l, this.#width - this.#margins.l - this.#margins.r]);
+          .range([this.#margins.l, this.#width - this.#margins.r]);
       }
       else {
         this.#nScale = this.#nScale
           .range([this.#margins.l, this.#width - this.#margins.r]);
       }
+    }
+
+    if (this.#nAxisNice) {
+      this.#nScale.nice();
     }
 
   }
@@ -2254,18 +2847,10 @@ export class BarGraph {
       .range(this.#colourSeries)
   }
   initTextures() {
-    //copied from /src/js/textures.js
-    // let textures;
-    // !function(t,r){"object"==typeof exports&&"undefined"!=typeof module?module.exports=r():"function"==typeof define&&define.amd?define(r):t.textures=r()}(this,function(){"use strict";var t=function(){return(Math.random().toString(36)+"00000000000000000").replace(/[^a-z]+/g,"").slice(0,5)};return{circles:function(){var r=20,n="",e=2,a=!1,u="#343434",i="#343434",c=0,l=t(),o=function(t){var o=t.append("defs").append("pattern").attr("id",l).attr("patternUnits","userSpaceOnUse").attr("width",r).attr("height",r);n&&o.append("rect").attr("width",r).attr("height",r).attr("fill",n),o.append("circle").attr("cx",r/2).attr("cy",r/2).attr("r",e).attr("fill",u).attr("stroke",i).attr("stroke-width",c),a&&[[0,0],[0,r],[r,0],[r,r]].forEach(function(t){o.append("circle").attr("cx",t[0]).attr("cy",t[1]).attr("r",e).attr("fill",u).attr("stroke",i).attr("stroke-width",c)})};return o.heavier=function(t){return 0===arguments.length?e*=2:e*=2*t,o},o.lighter=function(t){return 0===arguments.length?e/=2:e/=2*t,o},o.thinner=function(t){return 0===arguments.length?r*=2:r*=2*t,o},o.thicker=function(t){return 0===arguments.length?r/=2:r/=2*t,o},o.background=function(t){return n=t,o},o.size=function(t){return r=t,o},o.complement=function(t){return a=0===arguments.length||t,o},o.radius=function(t){return e=t,o},o.fill=function(t){return u=t,o},o.stroke=function(t){return i=t,o},o.strokeWidth=function(t){return c=t,o},o.id=function(t){return 0===arguments.length?l:(l=t,o)},o.url=function(){return"url(#"+l+")"},o},lines:function(){var r=20,n="#343434",e=2,a="",u=t(),i=["diagonal"],c="auto",l=function(t){var n=r;switch(t){case"0/8":case"vertical":return"M "+n/2+", 0 l 0, "+n;case"1/8":return"M "+n/4+",0 l "+n/2+","+n+" M "+-n/4+",0 l "+n/2+","+n+" M "+3*n/4+",0 l "+n/2+","+n;case"2/8":case"diagonal":return"M 0,"+n+" l "+n+","+-n+" M "+-n/4+","+n/4+" l "+n/2+","+-n/2+" M "+.75*n+","+5/4*n+" l "+n/2+","+-n/2;case"3/8":return"M 0,"+.75*n+" l "+n+","+-n/2+" M 0,"+n/4+" l "+n+","+-n/2+" M 0,"+5*n/4+" l "+n+","+-n/2;case"4/8":case"horizontal":return"M 0,"+n/2+" l "+n+",0";case"5/8":return"M 0,"+-n/4+" l "+n+","+n/2+"M 0,"+n/4+" l "+n+","+n/2+" M 0,"+3*n/4+" l "+n+","+n/2;case"6/8":return"M 0,0 l "+n+","+n+" M "+-n/4+","+.75*n+" l "+n/2+","+n/2+" M "+3*n/4+","+-n/4+" l "+n/2+","+n/2;case"7/8":return"M "+-n/4+",0 l "+n/2+","+n+" M "+n/4+",0 l "+n/2+","+n+" M "+3*n/4+",0 l "+n/2+","+n;default:return"M "+n/2+", 0 l 0, "+n}},o=function(t){var o=t.append("defs").append("pattern").attr("id",u).attr("patternUnits","userSpaceOnUse").attr("width",r).attr("height",r);a&&o.append("rect").attr("width",r).attr("height",r).attr("fill",a),i.forEach(function(t){o.append("path").attr("d",l(t)).attr("stroke-width",e).attr("shape-rendering",c).attr("stroke",n).attr("stroke-linecap","square")})};return o.heavier=function(t){return 0===arguments.length?e*=2:e*=2*t,o},o.lighter=function(t){return 0===arguments.length?e/=2:e/=2*t,o},o.thinner=function(t){return 0===arguments.length?r*=2:r*=2*t,o},o.thicker=function(t){return 0===arguments.length?r/=2:r/=2*t,o},o.background=function(t){return a=t,o},o.size=function(t){return r=t,o},o.orientation=function(){for(var t=arguments.length,r=Array(t),n=0;n<t;n++)r[n]=arguments[n];return 0===arguments.length?o:(i=r,o)},o.shapeRendering=function(t){return c=t,o},o.stroke=function(t){return n=t,o},o.strokeWidth=function(t){return e=t,o},o.id=function(t){return 0===arguments.length?u:(u=t,o)},o.url=function(){return"url(#"+u+")"},o},paths:function(){var r=1,n=1,e=20,a="#343434",u=2,i="",c=function(t){return"M "+t/4+","+3*t/4+"l"+t/4+","+-t/2+"l"+t/4+","+t/2},l=t(),o="transparent",s="auto",f=function(t){var a=e;switch(t){case"squares":return"M "+a/4+" "+a/4+" l "+a/2+" 0 l 0 "+a/2+" l "+-a/2+" 0 Z";case"nylon":return"M 0 "+a/4+" l "+a/4+" 0 l 0 "+-a/4+" M "+3*a/4+" "+a+" l 0 "+-a/4+" l "+a/4+" 0 M "+a/4+" "+a/2+" l 0 "+a/4+" l "+a/4+" 0 M "+a/2+" "+a/4+" l "+a/4+" 0 l 0 "+a/4;case"waves":return"M 0 "+a/2+" c "+a/8+" "+-a/4+" , "+3*a/8+" "+-a/4+" , "+a/2+" 0 c "+a/8+" "+a/4+" , "+3*a/8+" "+a/4+" , "+a/2+" 0 M "+-a/2+" "+a/2+" c "+a/8+" "+a/4+" , "+3*a/8+" "+a/4+" , "+a/2+" 0 M "+a+" "+a/2+" c "+a/8+" "+-a/4+" , "+3*a/8+" "+-a/4+" , "+a/2+" 0";case"woven":return"M "+a/4+","+a/4+"l"+a/2+","+a/2+"M"+3*a/4+","+a/4+"l"+a/2+","+-a/2+" M"+a/4+","+3*a/4+"l"+-a/2+","+a/2+"M"+3*a/4+","+5*a/4+"l"+a/2+","+-a/2+" M"+-a/4+","+a/4+"l"+a/2+","+-a/2;case"crosses":return"M "+a/4+","+a/4+"l"+a/2+","+a/2+"M"+a/4+","+3*a/4+"l"+a/2+","+-a/2;case"caps":return"M "+a/4+","+3*a/4+"l"+a/4+","+-a/2+"l"+a/4+","+a/2;case"hexagons":return r=3,n=Math.sqrt(3),"M "+a+",0 l "+a+",0 l "+a/2+","+a*Math.sqrt(3)/2+" l "+-a/2+","+a*Math.sqrt(3)/2+" l "+-a+",0 l "+-a/2+","+-a*Math.sqrt(3)/2+" Z M 0,"+a*Math.sqrt(3)/2+" l "+a/2+",0 M "+3*a+","+a*Math.sqrt(3)/2+" l "+-a/2+",0";default:return t(a)}},h=function(t){var h=f(c),d=t.append("defs").append("pattern").attr("id",l).attr("patternUnits","userSpaceOnUse").attr("width",e*r).attr("height",e*n);i&&d.append("rect").attr("width",e*r).attr("height",e*n).attr("fill",i),d.append("path").attr("d",h).attr("fill",o).attr("stroke",a).attr("stroke-width",u).attr("stroke-linecap","square").attr("shape-rendering",s)};return h.heavier=function(t){return 0===arguments.length?u*=2:u*=2*t,h},h.lighter=function(t){return 0===arguments.length?u/=2:u/=2*t,h},h.thinner=function(t){return 0===arguments.length?e*=2:e*=2*t,h},h.thicker=function(t){return 0===arguments.length?e/=2:e/=2*t,h},h.background=function(t){return i=t,h},h.shapeRendering=function(t){return s=t,h},h.size=function(t){return e=t,h},h.d=function(t){return c=t,h},h.fill=function(t){return o=t,h},h.stroke=function(t){return a=t,h},h.strokeWidth=function(t){return u=t,h},h.id=function(t){return 0===arguments.length?l:(l=t,h)},h.url=function(){return"url(#"+l+")"},h}}});
-
-    // this.#textureSeries.map(t => {
-    //   this.#container.call(t)
-    // })
-
     let gridTexture = (stroke, background) => {
       let t = textures.lines()
         .orientation("vertical", "horizontal")
-        .size(4)
+        .size(8)
         .strokeWidth(0.5)
         .shapeRendering("crispEdges")
         .stroke(stroke)
@@ -2320,7 +2905,7 @@ export class BarGraph {
 
     // this.#container.call(t);
   }
-  initAxes(cAxisOptions = {}, nAxisOptions = {}) {
+  initAxes() { //cAxisOptions = {}, nAxisOptions = {}
     /*
     This function initialises the bottom and left scales for the bar graph
     
@@ -2339,6 +2924,38 @@ export class BarGraph {
     -----------------
     undefined
     */
+
+    //axes options
+    let nAxisOptions = {};
+    let cAxisOptions = {};
+
+    if (this.#nAxisTickNumber) {
+      nAxisOptions['ticks'] = this.#nAxisTickNumber;
+    }
+    if (this.#gridlines) {
+      const gridHeight = this.#height - this.#margins.b - this.#margins.t;
+      const gridWidth = this.#width - this.#margins.l - this.#margins.r;
+      const gridlineLength = this.#vertical ? -gridWidth : -gridHeight;
+
+      nAxisOptions["tickSizeInner"] = gridlineLength
+      nAxisOptions["tickPadding"] = 10
+    }
+    if (this.#cAxisTickSkip > 0) {
+      cAxisOptions['tickValues'] = this.#cScales[this.#cScales.length - 1].domain().filter((d, i) => i % this.#cAxisTickSkip === 0)
+    }
+    if (this.#proportional && !this.#grouped && !this.#nTickFormat) {
+      nAxisOptions["tickFormat"] = d => d + '%';
+    }
+    if (this.#wholeNumberTicks) {
+      nAxisOptions["tickValues"] = this.#nScale.ticks().filter(tick => Number.isInteger(tick));
+      nAxisOptions["tickFormat"] = d3.format('d');
+    }
+    if (this.#nTickFormat) {
+      nAxisOptions["tickFormat"] = this.#nTickFormat;
+    }
+    if (this.#cTickFormat) {
+      cAxisOptions["tickFormat"] = this.#cTickFormat;
+    }
 
     // Create axes
     let n = this.#vertical ? d3.axisLeft(this.#nScale) : d3.axisBottom(this.#nScale);
@@ -2394,6 +3011,10 @@ export class BarGraph {
       this.#barWidth = this.#cScales[this.#cScales.length - 1].bandwidth()
     }
 
+    // if (this.#barWidth > this.#width/4) {
+    //   this.#barWidth = this.#width/4
+    // }
+
   }
   init() {
     /* 
@@ -2426,24 +3047,7 @@ export class BarGraph {
       this.initTextures();
     }
 
-    let nAxisOptions = {};
-    let cAxisOptions = {};
-    if (this.#gridlines) {
-      const gridHeight = this.#height - this.#margins.b - this.#margins.t;
-      const gridWidth = this.#width - this.#margins.l - this.#margins.r;
-      const gridlineLength = this.#vertical ? -gridWidth : -gridHeight;
-
-      nAxisOptions["tickSizeInner"] = gridlineLength
-      nAxisOptions["tickPadding"] = 10
-    }
-    if (this.#proportional && !this.#grouped && !this.#nTickFormat) {
-      nAxisOptions["tickFormat"] = d => d + '%';
-    }
-    if (this.#nTickFormat) {
-      nAxisOptions["tickFormat"] = this.#nTickFormat;
-    }
-
-    this.initAxes(cAxisOptions, nAxisOptions);
+    this.initAxes();
     this.initBarWidth();
 
     return this;
@@ -2468,11 +3072,19 @@ export class BarGraph {
     if (this.#tooltips) {
       [tooltipEnter, tooltipLeave, tooltipMove] = this.#renderTooltips();
     }
+    if (this.#gridlines) {
+      // Render axes
+      this.#renderAxes();
+      // Render bars
+      this.#renderBars(tooltipEnter, tooltipLeave, tooltipMove);
+    }
+    else {
+      // Render bars
+      this.#renderBars(tooltipEnter, tooltipLeave, tooltipMove);
+      // Render axes
+      this.#renderAxes();
+    }
 
-    // Render axes
-    this.#renderAxes();
-    // Render bars
-    this.#renderBars(tooltipEnter, tooltipLeave, tooltipMove);
     //Render average lines
     if (this.#averageLines) {
       this.#renderAverageLines();
@@ -2501,57 +3113,90 @@ export class BarGraph {
     this.#renderTitles();
 
 
-    if (this.#interactive) {
-      this.#addInteraction();
-    }
+    // if (this.#interactive) {
+    this.#addInteraction();
+    // }
 
     this.#setTabbing();
+    if (this.#htmlLegend) {
+      this.#setHtmlTabbing();
+    }
+
 
     if (this.#table) {
       this.#addTable();
     }
 
-
+    this.#hasRendered = true;
 
     return this;
   }
+  #showNoData(show = true) {
+    this.#barGroup
+      .attr('opacity', show ? 0 : 1)
+      .attr('display', show ? 'none' : 'auto')
+    this.#legendGroup
+      .attr('display', show ? 'none' : 'auto')
+    if (this.#htmlLegend) {
+      this.#htmlLegend
+        .attr('display', show ? 'none' : 'auto')
+    }
+    this.#container.select('.noData')
+      .attr('display', show ? 'auto' : 'none')
+      .attr('opacity', show ? 1 : 0)
+  }
   update() {
+    if (this.#dataValid) {
+      this.#showNoData(false)
+      // Update tooltips
+      let tooltipEnter, tooltipLeave, tooltipMove;
+      if (this.#tooltips) {
+        [tooltipEnter, tooltipLeave, tooltipMove] = this.#renderTooltips();
+      }
 
-    // Update tooltips
-    let tooltipEnter, tooltipLeave, tooltipMove;
-    if (this.#tooltips) {
-      [tooltipEnter, tooltipLeave, tooltipMove] = this.#renderTooltips();
-    }
+      this.#updateAxes();
+      // Update bars
+      this.#renderBars(tooltipEnter, tooltipLeave, tooltipMove);
 
-    this.#updateAxes();
-    // Update bars
-    this.#renderBars(tooltipEnter, tooltipLeave, tooltipMove);
+      this.#renderLegend();
 
-    this.#renderLegend();
-    
-    if (this.#averageLines) {
-      this.#renderAverageLinesLegend();
-    }
+      if (this.#averageLines) {
+        this.#renderAverageLinesLegend();
+      }
 
-    if (this.#barHoverFade) {
-      this.#addBarHoverFade();
-    }
-    if (this.#legendHoverFade) {
-      this.#addLegendHoverFade();
-    }
+      if (this.#barHoverFade) {
+        this.#addBarHoverFade();
+      }
+      if (this.#legendHoverFade) {
+        this.#addLegendHoverFade();
+      }
 
-    // update chart titles
-    this.#renderTitles();
+      // update chart titles
+      this.#renderTitles();
 
-    if (this.#interactive) {
+      // if (this.#interactive) {
       this.#addInteraction();
-    }
+      // }
 
-    if (this.#table) {
-      this.#addTable();
+      if (this.#table) {
+        this.#addTable();
+      }
+    }
+    else {
+      this.#showNoData(true)
+      if (this.#table) {
+        this.#addTable();
+      }
     }
 
     return this;
+  }
+  magic() {
+    this.init()
+
+    this.#hasRendered ? this.update() : this.render()
+
+    return this
   }
   //#endregion
 
@@ -2601,7 +3246,7 @@ export class BarGraph {
   }
   #getFullFont(element) {
     let fontWeight = this.#getCssProperty(element, 'font-weight') || 'normal';
-    let fontSize = this.#getCssProperty(element, 'font-size') || '16px';
+    let fontSize = this.#labelSize ?? (this.#getCssProperty(element, 'font-size') || '16px');
     let fontFamily = this.#getCssProperty(element, 'font-family') || '"Noto Sans",sans-serif';
     return `${fontWeight} ${fontSize} ${fontFamily}`;
   }
@@ -2615,6 +3260,24 @@ export class BarGraph {
     let height = metrics.fontBoundingBoxAscent;
     return { width, height };
   }
+  #getLabel(value, d, isProportionalLabel = true) {
+    let newValue;
+
+    if (this.#labelFormat) {
+      return this.#labelFormat(value, d)
+    }
+    newValue = this.#round(value)
+    if (isNaN(newValue)) {
+      return value;
+    }
+    newValue = d3.format(`,.${this.#decimalPlaces}f`)(newValue)
+    if (this.#isFrench) {
+      // newValue = newValue.replaceAll(',', ' ').replaceAll('.', ',')
+    }
+    // console.log(value)
+
+    return newValue + ((isProportionalLabel || this.#percent) ? '%' : '');
+  }
   #labelFitsStackedBar(textWidth, textHeight, nScale, d) {
     if (this.#alwaysDisplayBarLabels)
       return true;
@@ -2625,7 +3288,11 @@ export class BarGraph {
     // console.log(xVal, this.#barWidth)
 
     //does the text fit in the rect?
-    return yVal <= rectY && xVal <= this.#barWidth;
+    let fits = yVal <= rectY && xVal <= this.#barWidth;
+    if (this.#displayLabelFunction) {
+      return this.#displayLabelFunction(this.#getLabel(d[1] - d[0], d, this.#proportional), fits);
+    }
+    return fits;
   }
   #labelFitsGroupedBar(textWidth, textHeight, d) {
     if (this.#alwaysDisplayBarLabels)
@@ -2634,9 +3301,13 @@ export class BarGraph {
     let paddedWidth = this.#cSubScale.step()
 
     // console.log(xVal, this.#barWidth)
+    let fits = xVal <= paddedWidth;
 
-    return xVal <= paddedWidth;
 
+    if (this.#displayLabelFunction) {
+      return this.#displayLabelFunction(this.#getLabel(d[this.#nKey], d, this.#proportional), fits);
+    }
+    return fits;
   }
   #round(number) {
     if (!isNaN(this.#decimalPlaces)) {
@@ -2647,37 +3318,8 @@ export class BarGraph {
       return number;
     }
   }
-  #getLabel(d, isProportionalLabel = true) {
-    let value;
-    //stacked
-    if (!this.#grouped) {
-      if (d[1] - d[0] >= 0) {
-        value = this.#round(d[1] - d[0])
-        if (this.#decimalType = "fixed") {
-          value = value.toFixed(this.#decimalPlaces)
-        }
 
-        return value + (isProportionalLabel || this.#percent ? '%' : '');
-      }
-      // else {
-      //   console.log(this.#categoryKey)
-      //   return d.data[this.#nKey];
-      // }
-    }
-    //grouped
-    else {
-      value = this.#round(d[this.#nKey])
-      if (this.#decimalType == "fixed") {
-        value = value.toFixed(this.#decimalPlaces)
-      }
-      // console.log(value)
-      if (isNaN(value)) {
-        return d[this.#nKey];
-      }
-      return value + (this.#percent ? '%' : '');
-    }
-  }
-  #calcGroupedXPos(d) {
+  calcGroupedXPos(d) {
     // console.log(d)
     let xPos = 0;
 
@@ -2690,13 +3332,15 @@ export class BarGraph {
     return xPos;
   }
   #uncertaintyIsNaN(d) {
-    return isNaN(d[this.#upperUncertainty]) || isNaN(d[this.#lowerUncertainty]);
+    return isNaN(d[this.#upperUncertainty]) || isNaN(d[this.#lowerUncertainty]) || d[this.#upperUncertainty] === "" || d[this.#lowerUncertainty] === "" || (d[this.#upperUncertainty] == 0 && d[this.#lowerUncertainty] == 0);
   }
   #updateUncertaintyLine(selection, key, verticalLine = true) {
     let y1 = this.#vertical ? 'y1' : 'x1';
     let y2 = this.#vertical ? 'y2' : 'x2';
     let x1 = this.#vertical ? 'x1' : 'y1';
     let x2 = this.#vertical ? 'x2' : 'y2';
+
+    // console.log('update uncert')
 
     selection
       .transition()
@@ -2713,15 +3357,19 @@ export class BarGraph {
         }
         return verticalLine ? this.#nScale(d[this.#upperUncertainty]) : this.#nScale(d[key])
       })
-      .attr(x1, d => verticalLine ? this.#cSubScale(d[this.#categoryKey]) + this.#calcGroupedXPos(d) + this.#cSubScale.bandwidth() / 2 : this.#cSubScale(d[this.#categoryKey]) + this.#calcGroupedXPos(d) - this.#uncertaintyWidth / 2 + this.#cSubScale.bandwidth() / 2)
-      .attr(x2, d => verticalLine ? this.#cSubScale(d[this.#categoryKey]) + this.#calcGroupedXPos(d) + this.#cSubScale.bandwidth() / 2 : this.#cSubScale(d[this.#categoryKey]) + this.#calcGroupedXPos(d) + this.#uncertaintyWidth / 2 + this.#cSubScale.bandwidth() / 2)
-      .attr('opacity', d => this.#uncertaintyIsNaN(d) ? 0 : 1)
+      .attr(x1, d => verticalLine ? this.#cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d) + this.#cSubScale.bandwidth() / 2 : this.#cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d) - this.#uncertaintyWidth / 2 + this.#cSubScale.bandwidth() / 2)
+      .attr(x2, d => verticalLine ? this.#cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d) + this.#cSubScale.bandwidth() / 2 : this.#cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d) + this.#uncertaintyWidth / 2 + this.#cSubScale.bandwidth() / 2)
+      .attr('opacity', d => {
+        // console.log(this.#uncertaintyIsNaN(d), d)
+        return this.#uncertaintyIsNaN(d) ? 0 : 1
+      })
   }
   #updateUncertaintyLineRemove(selection, key, verticalLine = true) {
     let y1 = this.#vertical ? 'y1' : 'x1';
     let y2 = this.#vertical ? 'y2' : 'x2';
     // let x1 = this.#vertical ? 'x1' : 'y1';
     // let x2 = this.#vertical ? 'x2' : 'y2';
+    console.log('remove uncert')
 
     selection
       .transition()
@@ -2734,8 +3382,96 @@ export class BarGraph {
     if (!this.#customGroup)
       this.#customGroup = this.#container.append('g').attr('class', 'custom')
   }
-  #renderBars(tooltipEnter, tooltipLeave, tooltipMove) {
+  barLabelTweenStacked(selection, d) {
+    let that = this;
+    let oldVal = selection.attr('data-raw-value') //selection.text().replace('%', '');
 
+    let newVal = d[0][1] - d[0][0];
+    if (isNaN(newVal)) {
+      newVal = d[0].data[d.key]
+    }
+
+    let label = this.#getLabel(newVal, d, this.#proportional);
+
+    if (!isNaN(newVal) && !isNaN(oldVal)) {
+      const i = d3.interpolate(+oldVal, newVal);
+      return function(t) {
+        selection.html(that.#getLabel(i(t), d, that.#proportional));
+      };
+    }
+    else {
+      selection.html(label)
+    }
+  }
+  #barLabelTweenGrouped(selection, d) {
+    let that = this;
+    let oldVal = selection.attr('data-raw-value') //selection.text().replace('%', '');
+
+    let newVal = d[this.#nKey];
+    // if (isNaN(newVal)){
+    //   newVal = d[0].data[d.key]
+    // }
+
+    let label = this.#getLabel(newVal, d, this.#proportional);
+
+    if (!isNaN(newVal) && !isNaN(oldVal)) {
+      const i = d3.interpolate(+oldVal, newVal);
+      return function(t) {
+        selection.html(that.#getLabel(i(t), d, that.#proportional));
+      };
+    }
+    else {
+      selection.html(label)
+    }
+  }
+  #calcBarHeight(height) {
+    if (height == 0 || isNaN(height)) {
+      return 0.1
+    }
+    else if (height <= this.#minBarSize) {
+      return this.#minBarSize
+    }
+    else {
+      return height
+    }
+  }
+  #determineGroupedLabelPositon(d) {
+    if (this.#labelPosition) {
+      //top
+      if (this.#labelPosition == this.#validLabelPositions[0]) {
+        const input = isNaN(d[this.#nKey]) ? 0 : (this.#displayUncertainties && d[this.#upperUncertainty] ? d[this.#upperUncertainty] : d[this.#nKey]);
+        return this.#nScale(input) + (this.#vertical ? -10 : 5)
+      }
+      //middle
+      else if (this.#labelPosition == this.#validLabelPositions[1]) {
+        const input = isNaN(d[this.#nKey]) ? 0 : d[this.#nKey] / 2;
+        return this.#nScale(input)
+      }
+      //bottom
+      else if (this.#labelPosition == this.#validLabelPositions[2]) {
+        return this.#nScale(0) + (isNaN(d[this.#nKey]) ? 0 : (this.#vertical ? -20 : 10))
+      }
+    }
+    const input = isNaN(d[this.#nKey]) ? 0 : (this.#displayUncertainties && d[this.#upperUncertainty] ? d[this.#upperUncertainty] : d[this.#nKey]);
+    return this.#nScale(input) + (this.#vertical ? -10 : 5)
+  }
+  #replaceHtmlTagsWithBrackets(htmlString) {
+    // Regular expression to match HTML tags:
+    // < followed by any characters that are not > (non-greedy), then >
+    // The 'g' flag ensures all occurrences are replaced.
+    const regex = /<[^>]+>/g;
+
+    // Replace all matched HTML tags with empty strings
+    try {
+      const textWithoutTags = htmlString.toString().replaceAll(regex, "");
+      // Now, you can wrap the remaining text in regular brackets
+      return textWithoutTags;
+    }
+    catch (e) {
+      return htmlString;
+    }
+  }
+  #renderBars(tooltipEnter, tooltipLeave, tooltipMove) {
     if (!this.#barGroup)
       this.#barGroup = this.#container.append('g').attr('class', 'bars')
 
@@ -2776,10 +3512,8 @@ export class BarGraph {
     const first = this.#vertical ? 0 : 1;
     const last = this.#vertical ? 1 : 0;
 
-    const lightFontColour = "white"
+    const lightFontColour = "white";
     const darkFontColour = "black";
-
-
 
     //colour checkers to determine font color for stacked barcharts
     //https://www.w3.org/TR/2008/REC-WCAG20-20081211/
@@ -2797,11 +3531,23 @@ export class BarGraph {
 
     let hex2Rgb = (hexColour) => {
       let result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hexColour);
-      return result ? {
-        r: parseInt(result[1], 16),
-        g: parseInt(result[2], 16),
-        b: parseInt(result[3], 16)
-      } : null;
+      if (result) {
+        //breakdown the matched hexColour
+        return {
+          r: parseInt(result[1], 16),
+          g: parseInt(result[2], 16),
+          b: parseInt(result[3], 16)
+        }
+      }
+      else {
+        //assume it is rgb, so break it down
+        let [r, g, b] = hexColour.match(/\d+/g).map(Number)
+        return {
+          r: r,
+          g: g,
+          b: b
+        }
+      }
     };
 
     //relative contrast coefficients, relative luminance section of above doc
@@ -2826,8 +3572,9 @@ export class BarGraph {
 
 
     //log of 0 does not exist, cannot have 0 on a log scale
-    let lowestNValue = this.#grouped && this.#log ? this.#min : 0;
+    let lowestNValue = this.#grouped && this.#log ? this.#logMin : 0;
 
+    //used for mono category charts (only one grouping in legend)
     let rectCount = 0;
 
     let createUncertaintyLine = (selection, id, key, verticalLine = true) => {
@@ -2836,12 +3583,11 @@ export class BarGraph {
       let x1 = this.#vertical ? 'x1' : 'y1';
       let x2 = this.#vertical ? 'x2' : 'y2';
 
-      // console.log()
-
       selection.append('line')
         // .attr('class', 'uncertainty')
         .attr('data-uncertainty', id)
         // .attr("fill", 'black')
+
         .attr("stroke", 'black')
         .attr(y1, d => {
           if (this.#uncertaintyIsNaN(d)) {
@@ -2855,10 +3601,45 @@ export class BarGraph {
           }
           return verticalLine ? this.#nScale(d[this.#upperUncertainty]) : this.#nScale(d[key])
         })
-        .attr(x1, d => verticalLine ? cSubScale(d[this.#categoryKey]) + this.#calcGroupedXPos(d) + barWidth / 2 : cSubScale(d[this.#categoryKey]) + this.#calcGroupedXPos(d) - this.#uncertaintyWidth / 2 + barWidth / 2)
-        .attr(x2, d => verticalLine ? cSubScale(d[this.#categoryKey]) + this.#calcGroupedXPos(d) + barWidth / 2 : cSubScale(d[this.#categoryKey]) + this.#calcGroupedXPos(d) + this.#uncertaintyWidth / 2 + barWidth / 2)
+        .attr(x1, d => verticalLine ? cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d) + barWidth / 2 : cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d) - this.#uncertaintyWidth / 2 + barWidth / 2)
+        .attr(x2, d => verticalLine ? cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d) + barWidth / 2 : cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d) + this.#uncertaintyWidth / 2 + barWidth / 2)
+        .attr('opacity', 0)
+        .transition()
+        .duration(this.#transitionDuration)
         .attr('opacity', d => this.#uncertaintyIsNaN(d) ? 0 : 1)
 
+    }
+
+    let determineRectFill = (d, i, key) => {
+      let myColour;
+      if (this.#categories.length >= 1 && this.#categoryKey) {
+        myColour = this.#getColour(key, i)
+      }
+      else {
+        if (this.#noCategoryColourScale) {
+          myColour = this.#noCategoryColourScale(this.#grouped ? d[this.#cSeries[this.#cSeries.length - 1]] : d[0].data[this.#cSeries[this.#cSeries.length - 1]])
+        }
+        // else {
+        //   myColour = this.#colourSeries[rectCount++ % this.#colourSeries.length];
+        //   rectCount = 1;
+        // }
+        else if (this.#colourSeries.length == 1) {
+          myColour = this.#colourSeries[0]
+        }
+        else {
+          let c = this.#grouped ? d[this.#cSeries[this.#cSeries.length - 1]] : d[0].data[this.#cSeries[this.#cSeries.length - 1]]
+          let colour_index = this.#cScales[this.#cScales.length - 1].domain().indexOf(c);
+          myColour = this.#colourSeries[colour_index];
+        }
+        // console.log(myColour, this.#colourSeries)
+      }
+
+      //if there's a custom colour function, give it the data and calculated colour
+      if (this.#rectFillFunction) {
+        return this.#rectFillFunction(d, myColour)
+      }
+
+      return myColour;
     }
 
     // for stacked bar graphs
@@ -2876,6 +3657,7 @@ export class BarGraph {
                 return d[0] // key
               })
               .attr('data-layer', 0)
+              .attr('data-remove', 1)
 
             this.#cSeries.map((c, i) => {
               if (i != 0) {
@@ -2909,44 +3691,42 @@ export class BarGraph {
               .attr(x, d => {
                 // console.log(d)
                 // return cScale(d.data[cSeries])
-                return this.#calcGroupedXPos(d[0].data)
+                return this.calcGroupedXPos(d[0].data)
               })
               .attr(w, barWidth)
               .attr(y, d => nScale(lowestNValue))
               .attr('opacity', 0)
               .attr('class', d => categoryLookup[d.key])
+              .attr('fill', (d, i) => {
+                return determineRectFill(d, i, d.key)
+              })
               .transition()
               .duration(this.#transitionDuration)
               .attr(y, d => {
-                // let value = nScale(d[0][last])
-                return nScale(d[0][last]);
+                let yVal = d[0][last];
+                const input = isNaN(yVal) ? 0 : yVal;
+                // console.log(yVal);
+                return nScale(input);
               })
               .attr(h, d => {
                 let height = nScale(d[0][first]) - nScale(d[0][last])
-                return height == 0 || isNaN(height) ? 0.1 : height
+                return this.#calcBarHeight(height)
               })
               .attr('opacity', 1)
-              .attr('fill', (d, i) => {
-                let myColour;
-                if (this.#categories.length > 1) {
-                  myColour = colourScale(d.key)
-                }
-                else {
-                  myColour = this.#colourSeries[rectCount++ % this.#colourSeries.length];
-                }
-                if (this.#textures && this.#textureSeries[i] != 'solid') {
-                  return this.#textureSeries[i].url();
-                }
-                return myColour
-              })
+
 
             rect
               .attr('aria-label', d => {
                 // console.log(d)
-                return `${d.key}: ${this.#getLabel(d[0], proportional)}`
+                if (d.key) {
+                  return `${d.key}: ${this.#replaceHtmlTagsWithBrackets(this.#getLabel(d[0][1] - d[0][0], d, proportional))}`
+                }
+                else {
+                  return `${this.#replaceHtmlTagsWithBrackets(this.#getLabel(d[0][1] - d[0][0], d, proportional))}`
+                }
               })
               .attr('tabindex', -1)
-
+            
             rect
               .on('mouseenter', tooltipEnter)
               // .on('focus', (e, d) => {
@@ -2956,14 +3736,14 @@ export class BarGraph {
               // .on('focus.bar', tooltipLeave)
               .on('mousemove', tooltipMove);
 
-            if (this.#interactive) {
-              rect.attr('cursor', 'pointer')
-            }
+            // if (this.#interactive) {
+            rect.attr('cursor', this.#interactive ? 'pointer' : 'auto')
+            // }
 
             // creates bar labels
             if (barLabels) {
               let text = g
-                .selectAll('text')
+                .selectAll('text.bar-label')
                 .data(d => {
                   // console.log(d)
                   return d[1]
@@ -2971,21 +3751,37 @@ export class BarGraph {
                 .join('text')
 
               text
+                .attr('pointer-events', 'none')
                 .attr('class', d => {
                   return `bar-label ${categoryLookup[d.key]}-label`
                 })
-                .attr('fill', d => {
-                  return checkContrastToWhite(colourScale(d.key)) ? lightFontColour : darkFontColour;
+                .attr('data-raw-value', d => {
+                  let val = d[0][1] - d[0][0]
+                  if (isNaN(val)) {
+                    return d[0].data[d.key];
+                  }
+                  else {
+                    return val;
+                  }
+                })
+                .attr('fill', (d, i) => {
+                  // return checkContrastToWhite(colourScale(d.key)) ? lightFontColour : darkFontColour;
+                  return checkContrastToWhite(determineRectFill(d, i, d.key)) ? lightFontColour : darkFontColour;
                 })
                 .attr("alignment-baseline", 'middle')
                 .attr('dominant-baseline', 'middle')
                 .attr('text-anchor', 'middle')
-                .on('mouseenter', tooltipEnter)
-                .on('mouseleave', tooltipLeave)
-                .on('mousemove', tooltipMove)
-                .text(d => {
+                // .on('mouseenter', tooltipEnter)
+                // .on('mouseleave', tooltipLeave)
+                // .on('mousemove', tooltipMove)
+                .html(d => {
+                  // console.log(d)
                   if (typeof d[0][last] == 'number' && d[0][1] - d[0][0] >= 0) {
-                    return this.#getLabel(d[0], proportional);
+                    return this.#getLabel(d[0][1] - d[0][0], d, proportional);
+                  }
+                  else {
+                    //NaN values
+                    return d[0].data[d.key]
                   }
                 });
               text
@@ -2994,29 +3790,63 @@ export class BarGraph {
                   // console.log(d)
                   // console.log(cScale(d.data[cSeries]))
                   // return cScale(d.data[cSeries]) + barWidth / 2
-                  return this.#calcGroupedXPos(d[0].data) + barWidth / 2
+                  return this.calcGroupedXPos(d[0].data) + barWidth / 2
                 })
                 .attr(y, d => nScale(lowestNValue))
                 .transition()
                 .duration(this.#transitionDuration)
                 .attr(y, d => {
                   let avg = (d[0][first] + d[0][last]) / 2
-                  if (avg != 0) {
+                  // console.log(d)
+                  if (avg != 0 && !isNaN(avg)) {
                     return nScale(avg)
+                  }
+                  else {
+                    return nScale(lowestNValue)
                   }
                 })
                 .attr('opacity', function(d) {
-                  let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0], proportional), that.#getFullFont(this))
+                  let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0][1] - d[0][0], d, proportional), that.#getFullFont(this))
                   return that.#labelFitsStackedBar(dimensions.width, dimensions.height, nScale, d[0]) ? 1 : 0;
                 })
                 .on('end', function(d) {
                   let selection = d3.select(this);
                   selection.attr('display', function(d) {
-                    let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0], proportional), that.#getFullFont(this))
+                    let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0][1] - d[0][0], d, proportional), that.#getFullFont(this))
                     return that.#labelFitsStackedBar(dimensions.width, dimensions.height, nScale, d[0]) ? 'block' : 'none';
                   })
                 })
 
+            }
+
+            if (this.#displayStackedSums) {
+              let stackedSum = g.selectAll('text.stackedSum')
+                .data(d => {
+                  let dataArr = d[1]
+                  let val = dataArr[dataArr.length - 1][0][1] //get upper value of last item in the stacked array
+                  let xPos = this.calcGroupedXPos(dataArr[0][0].data) + barWidth / 2
+                  let datum = {
+                    data: d[1],
+                    value: val,
+                    xPos: xPos
+                  }
+                  return [datum];
+                })
+                .join('text')
+                .attr('class', 'bar-label stackedSum')
+                .attr("alignment-baseline", this.#vertical ? 'auto' : "middle")
+                .attr('dominant-baseline', this.#vertical ? 'auto' : "middle")
+                .attr('text-anchor', this.#vertical ? 'middle' : "auto")
+                .attr(x, d => d.xPos)
+                .attr(y, this.#nScale(0))
+                .attr('opacity', 0)
+                .html(d => this.#getLabel(d.value, d, this.#proportional))
+
+              stackedSum
+                .transition()
+                .duration(this.#transitionDuration)
+                .attr(y, d => this.#nScale(d.value) + (this.#vertical ? -5 : 5))
+                .attr('opacity', 1)
             }
           },
           (update) => {
@@ -3028,6 +3858,38 @@ export class BarGraph {
                 // console.log(d)
                 return d[0] // key
               })
+
+            g.transition()
+              .duration(this.#transitionDuration)
+              .attr('data-remove', 1)
+
+            let d0_rects = bars.selectAll("g[data-layer='0'] > rect");
+            let d1 = bars.selectAll("g[data-layer='1']");
+            
+            // console.log('d0_rects', d0_rects);
+            // console.log(d1)
+
+            if (this.#cSeries.length == 1 && !d1.empty()) {
+              console.log("removing")
+              d1
+                // .transition().duration(this.#transitionDuration)
+                // .attr('opacity', 0)
+                .remove()
+            }
+            else if (this.#cSeries.length > 1 &&
+              d1.empty()
+            ) { //BROOOOOOOKEN WHEN GOING FROM 3 TO 4 BARGROUPS IN THE CSERIES BOTTOM LEVEL TO TOP LEVEL - as of 2025-09-16, next else if fixes broken?
+              console.log("removing lingering rects")
+              bars.selectAll("rect").remove()
+              bars.selectAll("text").remove()
+              bars.selectAll('g.uncertainty').remove()
+            }
+            else if (this.#cSeries.length > 1 && !d0_rects.empty()) {
+              console.log("removing lingering rects going up")
+              bars.selectAll("g[data-layer='0'] > rect").remove()
+              bars.selectAll("g[data-layer='0'] > text").remove()
+              bars.selectAll("g[data-layer='0'] > g.uncertainty").remove()
+            }
 
             this.#cSeries.map((c, i) => {
               if (i != 0) {
@@ -3098,7 +3960,12 @@ export class BarGraph {
             let updateRect = selection => {
               selection
                 .attr('aria-label', d => {
-                  return `${d.key}: ${this.#getLabel(d[0], proportional)}`
+                  if (d.key) {
+                    return `${d.key}: ${this.#replaceHtmlTagsWithBrackets(this.#getLabel(d[0][1] - d[0][0], d, proportional))}`
+                  }
+                  else {
+                    return `${this.#replaceHtmlTagsWithBrackets(this.#getLabel(d[0][1] - d[0][0], d, proportional))}`
+                  }
                 })
                 .attr(w, function(d) {
                   let value = d3.select(this).attr(w)
@@ -3111,7 +3978,7 @@ export class BarGraph {
                 .attr(x, function(d) {
                   let value = d3.select(this).attr(x)
                   if (value === null)
-                    return that.#calcGroupedXPos(d[0].data)
+                    return that.calcGroupedXPos(d[0].data)
                   else
                     return value;
                 })
@@ -3128,37 +3995,30 @@ export class BarGraph {
                 .transition()
                 .duration(this.#transitionDuration)
                 .attr(y, d => {
-                  return nScale(d[0][last]);
+                  let yVal = d[0][last];
+                  const input = isNaN(yVal) ? 0 : yVal;
+                  // console.log(yVal);
+                  return nScale(input);
                 })
                 .attr(h, d => {
                   let height = nScale(d[0][first]) - nScale(d[0][last])
-                  return height == 0 || isNaN(height) ? 0.1 : height
+                  return this.#calcBarHeight(height)
                 })
                 .attr(x, d => {
                   // console.log(d)
                   // return cScale(d.data[cSeries])
-                  return this.#calcGroupedXPos(d[0].data)
+                  return this.calcGroupedXPos(d[0].data)
                 })
                 .attr(w, barWidth)
                 // .attr('opacity', 1)
                 .attr('fill', (d, i) => {
-                  let myColour;
-                  if (this.#categories.length > 1) {
-                    myColour = colourScale(d.key)
-                  }
-                  else {
-                    myColour = this.#colourSeries[rectCount++ % this.#colourSeries.length];
-                  }
-                  if (this.#textures && this.#textureSeries[i] != 'solid') {
-                    return this.#textureSeries[i].url();
-                  }
-                  return myColour
+                  return determineRectFill(d, i, d.key)
                 })
                 .attr('opacity', 1)
 
-              if (this.#interactive) {
-                selection.attr('cursor', 'pointer')
-              }
+              // if (this.#interactive) {
+              selection.attr('cursor', this.#interactive ? 'pointer' : 'auto')
+              // }
             }
 
             let rect = g.selectAll('rect')
@@ -3191,14 +4051,14 @@ export class BarGraph {
                   .attr(x, function(d) {
                     let value = d3.select(this).attr(x)
                     if (value === null)
-                      return that.#calcGroupedXPos(d[0].data) + barWidth / 2;
+                      return that.calcGroupedXPos(d[0].data) + barWidth / 2;
                     else
                       return value;
                   })
                   .attr(y, function(d) {
                     let value = d3.select(this).attr(y)
-                    if (value === null)
-                      return nScale(lowestNValue);
+                    if (value === null || isNaN(value))
+                      return nScale(0);
                     else
                       return value;
                   })
@@ -3208,74 +4068,50 @@ export class BarGraph {
                   .attr('display', 'block')
                   .transition()
                   .duration(this.#transitionDuration)
-                  .attr('fill', d => {
-                    return checkContrastToWhite(colourScale(d.key)) ? lightFontColour : darkFontColour;
+                  .attr('fill', (d, i) => {
+                    return checkContrastToWhite(determineRectFill(d, i, d.key)) ? lightFontColour : darkFontColour;
                   })
                   .attr(x, d => {
-                    return this.#calcGroupedXPos(d[0].data) + barWidth / 2
+                    return this.calcGroupedXPos(d[0].data) + barWidth / 2
                   })
                   .attr(y, d => {
                     let avg = (d[0][first] + d[0][last]) / 2
-                    if (avg != 0) {
+                    if (avg != 0 && !isNaN(avg)) {
                       return nScale(avg)
+                    }
+                    else {
+                      return nScale(lowestNValue)
                     }
                   })
                   .attr('opacity', function(d) {
-                    let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0], proportional), that.#getFullFont(this))
+                    let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0][1] - d[0][0], d, proportional), that.#getFullFont(this))
                     return that.#labelFitsStackedBar(dimensions.width, dimensions.height, nScale, d[0]) ? 1 : 0;
                   })
                   .tween("text", function(d) {
                     let selection = d3.select(this);
-                    let oldVal = +selection.text().replace('%', '');
-                    // console.log(d)
-                    // console.log(that.#getLabel(d[0], proportional))
-                    let label = that.#getLabel(d[0], proportional);
-                    if (!isNaN(label)) {
-                      let newVal = +that.#getLabel(d[0], proportional).toString().replace('%', '');
-                      // console.log(newVal)
-                      const i = d3.interpolate(+oldVal, newVal);
-                      return function(t) {
-                        if (newVal % 1 == 0)
-                          selection.text(Math.round(i(t)) + (proportional ? '%' : ''));
-                        else
-                          selection.text(that.#round(i(t)) + (proportional ? '%' : ''));
-                      };
-                    }
-                    else {
-                      selection.text("")
-                    }
+                    return that.barLabelTweenStacked(selection, d)
                   })
-                  // .tween("text", function(d) {
-                  //   let selection = d3.select(this);
-                  //   let oldVal = +selection.text().replace('%', '');
-                  //   let newVal = d[that.#nKey];
-                  //   if (!isNaN(oldVal) && !isNaN(newVal)) {
-                  //     const i = d3.interpolate(+oldVal, newVal);
-                  //     return function(t) {
-                  //       // selection.text(Math.round(i(t)));
-                  //       if (that.#decimalType == 'fixed')
-                  //         selection.text(d3.format(`.${that.#decimalPlaces}f`)(that.#round(i(t))) + (that.#percent ? '%' : ''))
-                  //       else
-                  //         selection.text(that.#round(i(t)) + (that.#percent ? '%' : ''));
-                  //     };
-                  //   }
-                  //   else {
-                  //     selection
-                  //       .text(that.#getLabel(d, proportional))
-                  //   }
-                  // })
+                  .attr('data-raw-value', function(d) {
+                    let selection = d3.select(this);
+                    let val = d[0][1] - d[0][0];
+                    if (!isNaN(val) && isNaN(selection.attr('data-raw-value'))) {
+                      selection.attr('data-raw-value', 0)
+                    }
+                    else if (isNaN(val)) {
+                      //if it's not a number, make it the raw value
+                      return d[0].data[d.key]
+                    }
+                    // else {
+                    return val
+                    // }
+                  })
                   .on('end', function(d) {
                     let selection = d3.select(this);
                     selection.attr('display', function(d) {
-                      let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0], proportional), that.#getFullFont(this))
+                      let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0][1] - d[0][0], d, proportional), that.#getFullFont(this))
                       return that.#labelFitsStackedBar(dimensions.width, dimensions.height, nScale, d[0]) ? 'block' : 'none';
                     })
                   })
-
-                selection
-                  .on('mouseenter', tooltipEnter)
-                  .on('mouseleave', tooltipLeave)
-                  .on('mousemove', tooltipMove)
               }
 
               let text = g
@@ -3298,6 +4134,38 @@ export class BarGraph {
                       .remove()
                   }
                 )
+            } else {
+              update
+                .selectAll('text')
+                .remove()
+            }
+            
+            if (this.#displayStackedSums) {
+              let stackedSum = update.selectAll('text.stackedSum')
+                .data(d => {
+                  let dataArr = d[1]
+                  let val = dataArr[dataArr.length - 1][0][1] //get upper value of last item in the stacked array
+                  let xPos = this.calcGroupedXPos(dataArr[0][0].data) + barWidth / 2
+                  let datum = {
+                    data: d[1],
+                    value: val,
+                    xPos: xPos
+                  }
+                  return [datum];
+                })
+                .join('text')
+                .attr('class', 'bar-label stackedSum')
+                .attr("alignment-baseline", this.#vertical ? 'auto' : "middle")
+                .attr('dominant-baseline', this.#vertical ? 'auto' : "middle")
+                .attr('text-anchor', this.#vertical ? 'middle' : "auto")
+                .html(d => this.#getLabel(d.value, d, this.#proportional))
+
+              stackedSum
+                .transition()
+                .duration(this.#transitionDuration)
+                .attr(y, d => this.#nScale(d.value) + (this.#vertical ? -5 : 5))
+                .attr(x, d => d.xPos)
+                .attr('opacity', 1)
             }
           },
           (exit) => {
@@ -3307,9 +4175,13 @@ export class BarGraph {
               .attr('opacity', 0)
               .attr(h, 0)
               .attr(y, nScale(lowestNValue))
-              .on('end', () => {
-                exit.remove()
-              })
+              .remove()
+
+            exit
+              .transition()
+              .duration(this.#transitionDuration)
+              .attr('data-remove', 0)
+              .remove()
           })
     }
 
@@ -3332,6 +4204,7 @@ export class BarGraph {
               })
               .attr('data-layer', 0)
               .attr('tabindex', -1)
+              .attr('data-remove', 1)
 
             this.#cSeries.map((c, i) => {
               if (i != 0) {
@@ -3366,20 +4239,15 @@ export class BarGraph {
               .attr('tabindex', -1)
               .attr('aria-label', d => {
                 if (this.#categoryKey) {
-                  return `${d[this.#categoryKey]}: ${d[this.#nKey]}`
+                  return `${d[this.#categoryKey]}: ${this.#replaceHtmlTagsWithBrackets(this.#getLabel(d[this.#nKey], d, proportional))}`
                 }
                 else {
-                  return `${this.#getLabel(d, proportional)}`
+                  return `${this.#replaceHtmlTagsWithBrackets(this.#getLabel(d[this.#nKey], d, proportional))}`
                 }
               })
               .attr('opacity', 1)
               .attr('fill', (d, i) => {
-                if (this.#categories.length > 1) {
-                  return colourScale(d[this.#categoryKey])
-                }
-                else {
-                  return this.#colourSeries[rectCount++ % this.#colourSeries.length];
-                }
+                return determineRectFill(d, i, d[this.#categoryKey])
               })
               .attr('class', d => {
                 return categoryLookup[d[this.#categoryKey]]
@@ -3388,8 +4256,7 @@ export class BarGraph {
                 return nScale(lowestNValue);
               })
               .attr(x, (d, i) => {
-                // return cSubScale(d.type) + cScale(d.cat)
-                return cSubScale(d[this.#categoryKey]) + this.#calcGroupedXPos(d)
+                return cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d)
               })
               .attr(w, barWidth)
               .attr("opacity", 0)
@@ -3398,7 +4265,7 @@ export class BarGraph {
               .attr("opacity", 1)
               .attr(h, d => {
                 let height = Math.abs(nScale(d[this.#nKey]) - nScale(lowestNValue))
-                return height == 0 || isNaN(height) ? 0.1 : height
+                return this.#calcBarHeight(height)
               })
               .attr(y, d => {
                 const input = isNaN(d[this.#nKey]) ? 0 : d[this.#nKey];
@@ -3413,9 +4280,9 @@ export class BarGraph {
               .on('mouseleave', tooltipLeave)
               .on('mousemove', tooltipMove)
 
-            if (this.#interactive) {
-              rect.attr('cursor', 'pointer')
-            }
+            // if (this.#interactive) {
+            rect.attr('cursor', this.#interactive ? 'pointer' : 'auto')
+            // }
 
             // creates bar labels
             if (barLabels) {
@@ -3428,25 +4295,27 @@ export class BarGraph {
                 .attr('class', d => {
                   return `bar-label ${categoryLookup[d[this.#categoryKey]]}-label`
                 })
-                .attr('fill', darkFontColour)
+                .attr('data-raw-value', d => {
+                  let val = d[this.#nKey]
+                  return val;
+                })
+                .attr('fill', (d, i) => {
+                  if (this.#labelPosition && this.#labelPosition != this.#validLabelPositions[0]) {
+                    return checkContrastToWhite(determineRectFill(d, i, d[this.#categoryKey])) ? lightFontColour : darkFontColour;
+                  }
+                  return darkFontColour;
+                })
                 .attr("alignment-baseline", 'middle')
                 .attr('dominant-baseline', 'middle')
                 .attr('text-anchor', verticalTextAnchor)
                 .attr('opacity', 0)
                 .attr(x, (d, i) => {
-                  // return cSubScale(d.type) + cScale(d.cat) + barWidth / 2
-                  // return cSubScale(d.type) + this.#calcGroupedXPos(d) + barWidth / 2
-                  return cSubScale(d[this.#categoryKey]) + this.#calcGroupedXPos(d) + barWidth / 2
+                  return cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d) + barWidth / 2
                 })
                 .attr(y, d => {
-                  // const input = (typeof d.val !== 'number') ? 0 : d.val;
-                  // return nScale(lowestNValue) + (vertical ? -10 : 5);
-                  // const input = isNaN(d[this.#nKey]) ? 0 : d[this.#nKey];
-                  // const input = isNaN(d[this.#nKey]) ? 0 : (this.#displayUncertainties ? d[this.#upperUncertainty] : d[this.#nKey]);
-                  const input = isNaN(d[this.#nKey]) ? 0 : (this.#displayUncertainties && d[this.#upperUncertainty] ? d[this.#upperUncertainty] : d[this.#nKey]);
-                  // console.log(input)
-                  return nScale(input) + (vertical ? -10 : 5)
+                  return this.#determineGroupedLabelPositon(d)
                 })
+                .attr('font-size', this.#labelSize)
                 .on('mouseenter', tooltipEnter)
                 .on('mouseleave', tooltipLeave)
                 .on('mousemove', tooltipMove)
@@ -3455,41 +4324,20 @@ export class BarGraph {
                 .transition()
                 .duration(this.#transitionDuration)
                 .attr(y, d => {
-                  // const input = isNaN(d[this.#nKey]) ? 0 : d[this.#nKey];
-                  // const input = isNaN(d[this.#nKey]) ? 0 : (this.#displayUncertainties ? d[this.#upperUncertainty] : d[this.#nKey]);
-                  const input = isNaN(d[this.#nKey]) ? 0 : (this.#displayUncertainties && d[this.#upperUncertainty] ? d[this.#upperUncertainty] : d[this.#nKey]);
-                  return nScale(input) + (vertical ? -10 : 5)
+                  return this.#determineGroupedLabelPositon(d)
                 })
                 .attr('opacity', function(d) {
-                  let dimensions = that.#calculateTextDimensions(d.val, that.#getFullFont(this))
+                  let dimensions = that.#calculateTextDimensions(that.#getLabel(d[that.#nKey], d, proportional), that.#getFullFont(this))
                   return that.#labelFitsGroupedBar(dimensions.width, dimensions.height, d) ? 1 : 0;
                 })
                 .tween("text", function(d) {
                   let selection = d3.select(this);
-                  let oldVal = +selection.text();
-                  let newVal = parseFloat(d[that.#nKey]);
-                  // console.log(oldVal, newVal)
-                  if (!isNaN(oldVal) && !isNaN(newVal)) {
-                    const i = d3.interpolate(+oldVal, newVal);
-                    return function(t) {
-                      // selection.text(Math.round(i(t)));
-                      if (that.#decimalType == 'fixed')
-                        selection.text(d3.format(`.${that.#decimalPlaces}f`)(that.#round(i(t))) + (that.#percent ? '%' : ''))
-                      else
-                        selection.text(that.#round(i(t)) + (that.#percent ? '%' : ''));
-                    };
-                  }
-                  else {
-                    selection
-                      .text(that.#getLabel(d, proportional))
-                  }
+                  return that.#barLabelTweenGrouped(selection, d)
                 })
                 .on('end', function(d) {
                   let selection = d3.select(this);
                   selection.attr('display', function(d) {
-                    // let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0], proportional), that.#getFullFont(this))
-                    // return that.#labelFitsStackedBar(dimensions.width, dimensions.height, nScale, d[0]) ? 'block' : 'none';
-                    let dimensions = that.#calculateTextDimensions(d.val, that.#getFullFont(this))
+                    let dimensions = that.#calculateTextDimensions(that.#getLabel(d[that.#nKey], d, proportional), that.#getFullFont(this))
                     return that.#labelFitsGroupedBar(dimensions.width, dimensions.height, d) ? 'block' : 'none';
                   })
                 })
@@ -3502,11 +4350,10 @@ export class BarGraph {
                 .data(d => d[1])
                 .join(
                   enter => {
-
-
                     let g = enter.append('g')
                     g
                       .attr('class', 'uncertainty')
+                      .attr('tabindex', -1)
                       .attr('data-category', d => categoryLookup[d[this.#categoryKey]])
 
                     createUncertaintyLine(g, 'top', this.#upperUncertainty, false)
@@ -3515,9 +4362,46 @@ export class BarGraph {
                   }
                 )
             }
+
+            if (this.#lod) {
+              g.selectAll('line.lod')
+                .data(d => d[1])
+                .join('line')
+                .attr('class', d => `lod ${categoryLookup[d[this.#categoryKey]]}`)
+                .attr(`${y}1`, d => {
+                  return nScale(lowestNValue);
+                })
+                .attr(`${y}2`, d => {
+                  return nScale(lowestNValue);
+                })
+                .attr(`${x}1`, (d, i) => {
+                  return cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d)
+                })
+                .attr(`${x}2`, (d, i) => {
+                  return cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d) + barWidth
+                })
+                .attr("opacity", 0)
+                .attr("display", d => isNaN(d[this.#nKey]) ? "none" : "block")
+                .style("stroke-dasharray", 2)
+                .attr('stroke', (d, i) => checkContrastToWhite(determineRectFill(d, i, d[this.#categoryKey])) ? lightFontColour : darkFontColour)
+                .transition()
+                .duration(this.#transitionDuration)
+                .attr("opacity", d => isNaN(d[this.#nKey]) ? 0 : 1)
+                .attr(`${y}1`, d => {
+                  const input = isNaN(d[this.#lod]) ? 0 : d[this.#lod];
+                  return vertical ?
+                    nScale(input) :
+                    nScale(lowestNValue);
+                })
+                .attr(`${y}2`, d => {
+                  const input = isNaN(d[this.#lod]) ? 0 : d[this.#lod];
+                  return vertical ?
+                    nScale(input) :
+                    nScale(lowestNValue);
+                })
+            }
           },
           update => {
-            // console.log(update)
             let g = update
               .attr('class', 'bar-group')
               .attr('aria-label', d => {
@@ -3525,6 +4409,38 @@ export class BarGraph {
                 return d[0] // key
               })
 
+            g
+              .transition()
+              .duration(this.#transitionDuration)
+              .attr('data-remove', 1)
+            
+            let d0_rects = bars.selectAll("g[data-layer='0'] > rect");
+            let d1 = bars.selectAll("g[data-layer='1']");
+            
+            // console.log('d0_rects', d0_rects);
+            // console.log(d1)
+
+            if (this.#cSeries.length == 1 && !d1.empty()) {
+              console.log("removing")
+              d1
+                // .transition().duration(this.#transitionDuration)
+                // .attr('opacity', 0)
+                .remove()
+            }
+            else if (this.#cSeries.length > 1 &&
+              d1.empty()
+            ) { //BROOOOOOOKEN WHEN GOING FROM 3 TO 4 BARGROUPS IN THE CSERIES BOTTOM LEVEL TO TOP LEVEL - as of 2025-09-16, next else if fixes broken?
+              console.log("removing lingering rects")
+              bars.selectAll("rect").remove()
+              bars.selectAll("text").remove()
+              bars.selectAll('g.uncertainty').remove()
+            }
+            else if (this.#cSeries.length > 1 && !d0_rects.empty()) {
+              console.log("removing lingering rects going up")
+              bars.selectAll("g[data-layer='0'] > rect").remove()
+              bars.selectAll("g[data-layer='0'] > text").remove()
+              bars.selectAll("g[data-layer='0'] > g.uncertainty").remove()
+            }
             this.#cSeries.map((c, i) => {
               if (i != 0) {
                 g
@@ -3557,17 +4473,6 @@ export class BarGraph {
                       g = g.merge(newg)
                     },
                     exit => {
-                      //remove rectangles in removed groups to be removed
-                      exit.selectAll('rect').transition().duration(this.#transitionDuration)
-                        // .attr('opacity', 0)
-                        .attr(h, 0)
-                        .attr(y, nScale(lowestNValue))
-                        .remove()
-
-                      exit.selectAll('text').transition().duration(this.#transitionDuration)
-                        .attr(y, nScale(lowestNValue))
-                        .remove()
-
                       //remove groups
                       exit
                         .attr('opacity', 1)
@@ -3577,14 +4482,6 @@ export class BarGraph {
                         .remove();
                     }
                   )
-
-                // g
-                //   .attr('class', 'bar-group')
-                //   .attr('aria-label', d => {
-                //     // console.log(d)
-                //     return d[0] // key
-                //   })
-                //   .attr('data-layer', i)
               }
             })
 
@@ -3592,10 +4489,10 @@ export class BarGraph {
               selection
                 .attr('aria-label', d => {
                   if (this.#categoryKey) {
-                    return `${d[this.#categoryKey]}: ${d[this.#nKey]}`
+                    return `${d[this.#categoryKey]}: ${this.#replaceHtmlTagsWithBrackets(this.#getLabel(d[this.#nKey], d, proportional))}`
                   }
                   else {
-                    return `${this.#getLabel(d, proportional)}`
+                    return `${this.#replaceHtmlTagsWithBrackets(this.#getLabel(d[this.#nKey], d, proportional))}`
                   }
                 })
                 .attr(w, function(d) {
@@ -3608,8 +4505,7 @@ export class BarGraph {
                 .attr(x, function(d, i) {
                   let value = d3.select(this).attr(x)
                   if (value === null)
-                    // return cSubScale(d.type) + cScale(d.cat);
-                    return cSubScale(d[that.#categoryKey]) + that.#calcGroupedXPos(d)
+                    return cSubScale(d[that.#categoryKey]) + that.calcGroupedXPos(d)
                   else
                     return value;
                 })
@@ -3627,27 +4523,16 @@ export class BarGraph {
                 .duration(this.#transitionDuration)
                 .attr('opacity', 1)
                 .attr('fill', (d, i) => {
-                  if (this.#categories.length > 1) {
-                    // return colourScale(d.type)
-                    return colourScale(d[this.#categoryKey])
-                  }
-                  else {
-                    return this.#colourSeries[rectCount++ % this.#colourSeries.length];
-                  }
+                  return determineRectFill(d, i, d[this.#categoryKey])
                 })
                 .attr('class', d => categoryLookup[d[this.#categoryKey]])
                 .attr(x, (d, i) => {
-                  // return cSubScale(d.type) + cScale(d.cat)
-                  // return cSubScale(d.type) + this.#calcGroupedXPos(d)
-                  // console.log(x, cSubScale(d[this.#categoryKey]) + this.#calcGroupedXPos(d))
-                  return cSubScale(d[this.#categoryKey]) + this.#calcGroupedXPos(d)
+                  return cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d)
                 })
                 .attr(w, barWidth)
                 .attr(h, d => {
-                  // let height = Math.abs(nScale(d.val) - nScale(lowestNValue))
-                  // return height == 0 ? 0.1 : height
                   let height = Math.abs(nScale(d[this.#nKey]) - nScale(lowestNValue))
-                  return height == 0 || isNaN(height) ? 0.1 : height
+                  return this.#calcBarHeight(height)
                 })
                 .attr(y, d => {
                   const input = isNaN(d[this.#nKey]) ? 0 : d[this.#nKey];
@@ -3656,9 +4541,9 @@ export class BarGraph {
                     nScale(lowestNValue);
                 })
 
-              if (this.#interactive) {
-                selection.attr('cursor', 'pointer')
-              }
+              // if (this.#interactive) {
+              selection.attr('cursor', this.#interactive ? 'pointer' : 'auto')
+              // }
             }
 
             let rect = g
@@ -3694,76 +4579,66 @@ export class BarGraph {
                   .attr(x, function(d, i) {
                     let value = d3.select(this).attr(x)
                     if (value === null)
-                      return cSubScale(d[that.#categoryKey]) + that.#calcGroupedXPos(d) + barWidth / 2;
+                      return cSubScale(d[that.#categoryKey]) + that.calcGroupedXPos(d) + barWidth / 2;
                     else
                       return value;
                   })
                   .attr(y, function(d) {
                     let value = d3.select(this).attr(y)
                     if (value === null)
-                      return nScale(lowestNValue);
+                      return that.#determineGroupedLabelPositon(d)
                     else
                       return value;
+                  })
+                  .attr('font-size', function(d){
+                    let value = d3.select(this).attr('font-size')
+                    if (value === null) {
+                      return that.#labelSize
+                    } else {
+                      return value;
+                    }
                   })
                   .attr('display', 'block')
                   .on('mouseenter', tooltipEnter)
                   .on('mouseleave', tooltipLeave)
                   .on('mousemove', tooltipMove)
-                // .text(d => (typeof d.val !== 'number') ? 'NA' : d.val);
 
                 selection
                   .transition()
                   .duration(this.#transitionDuration)
+                  .attr('fill', (d, i) => {
+                    if (this.#labelPosition && this.#labelPosition != this.#validLabelPositions[0]) {
+                      return checkContrastToWhite(determineRectFill(d, i, d[this.#categoryKey])) ? lightFontColour : darkFontColour;
+                    }
+                    return darkFontColour;
+                  })
                   .attr(y, d => {
-                    // const input = (typeof d.val !== 'number') ? 0 : d[this.#nKey];
-                    // return nScale(input) + (vertical ? -10 : 5);
-                    // const input = isNaN(d[this.#nKey]) ? 0 : d[this.#nKey];
-                    // const input = isNaN(d[this.#nKey]) ? 0 : (this.#displayUncertainties ? d[this.#upperUncertainty] : d[this.#nKey]);
-                    const input = isNaN(d[this.#nKey]) ? 0 : (this.#displayUncertainties && d[this.#upperUncertainty] ? d[this.#upperUncertainty] : d[this.#nKey]);
-                    // console.log('updateY', input)
-                    return nScale(input) + (vertical ? -10 : 5)
+                    return this.#determineGroupedLabelPositon(d)
                   })
                   .attr(x, (d, i) => {
-                    // return cSubScale(d.type) + cScale(d.cat) + barWidth / 2;
-                    return cSubScale(d[this.#categoryKey]) + this.#calcGroupedXPos(d) + barWidth / 2
+                    return cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d) + barWidth / 2
                   })
-                  .attr('fill', darkFontColour)
                   .attr('opacity', function(d) {
-                    let dimensions = that.#calculateTextDimensions(d.val, that.#getFullFont(this))
+                    let dimensions = that.#calculateTextDimensions(that.#getLabel(d[that.#nKey], d, proportional), that.#getFullFont(this))
                     return that.#labelFitsGroupedBar(dimensions.width, dimensions.height, d) ? 1 : 0;
                   })
+                  .attr('font-size', this.#labelSize)
                   .tween("text", function(d) {
                     let selection = d3.select(this);
-                    let oldVal = +selection.text().replace('%', '');
-                    let newVal = d[that.#nKey];
-                    if (!isNaN(oldVal) && !isNaN(newVal)) {
-                      // console.log(newVal)
-                      const i = d3.interpolate(+oldVal, newVal);
-                      return function(t) {
-                        // selection.text(Math.round(i(t)));
-                        if (that.#decimalType == 'fixed') {
-                          // console.log('fixed')
-                          selection.text(d3.format(`.${that.#decimalPlaces}f`)(that.#round(i(t))) + (that.#percent ? '%' : ''))
-                        }
-
-                        else {
-                          // console.log(that.#round(i(t)))
-                          selection.text(that.#round(i(t)) + (that.#percent ? '%' : ''));
-                        }
-
-                      };
+                    return that.#barLabelTweenGrouped(selection, d)
+                  })
+                  .attr('data-raw-value', function(d) {
+                    let selection = d3.select(this);
+                    let val = d[that.#nKey];
+                    if (!isNaN(val) && isNaN(selection.attr('data-raw-value'))) {
+                      selection.attr('data-raw-value', 0);
                     }
-                    else {
-                      selection
-                        .text(that.#getLabel(d, proportional))
-                    }
+                    return val;
                   })
                   .on('end', function(d) {
                     let selection = d3.select(this);
                     selection.attr('display', function(d) {
-                      // let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0], proportional), that.#getFullFont(this))
-                      // return that.#labelFitsStackedBar(dimensions.width, dimensions.height, nScale, d[0]) ? 'block' : 'none';
-                      let dimensions = that.#calculateTextDimensions(d.val, that.#getFullFont(this))
+                      let dimensions = that.#calculateTextDimensions(that.#getLabel(d[that.#nKey], d, proportional), that.#getFullFont(this));
                       return that.#labelFitsGroupedBar(dimensions.width, dimensions.height, d) ? 'block' : 'none';
                     })
                   })
@@ -3788,6 +4663,10 @@ export class BarGraph {
                       .remove()
                   }
                 )
+            } else {
+              update
+                .selectAll('text')
+                .remove()
             }
 
             //update uncertainties
@@ -3800,14 +4679,18 @@ export class BarGraph {
                     let g = enter.append('g')
                     g
                       .attr('class', 'uncertainty')
+                      .attr('tabindex', -1)
+                      .attr('data-category', d => categoryLookup[d[this.#categoryKey]])
+                      .attr('opacity', 1)
 
                     createUncertaintyLine(g, 'top', this.#upperUncertainty, false)
                     createUncertaintyLine(g, 'bottom', this.#lowerUncertainty, false)
                     createUncertaintyLine(g, 'connector')
                   },
                   update => {
-                    // console.log('uncertaintyUpdate', update, g)
-                    update.transition().duration(this.#transitionDuration)
+                    update
+                      .transition()
+                      .duration(this.#transitionDuration)
                       .attr('opacity', 1)
                     this.#updateUncertaintyLine(update.select(`line[data-uncertainty='top']`), this.#upperUncertainty, false)
                     this.#updateUncertaintyLine(update.select(`line[data-uncertainty='bottom']`), this.#lowerUncertainty, false)
@@ -3823,11 +4706,74 @@ export class BarGraph {
                   }
                 )
             }
+            else {
+              update
+                .selectAll('g.uncertainty')
+                .transition()
+                .duration(this.#transitionDuration)
+                .attr('opacity', 0)
+                .remove()
+            }
 
-            update
-              .on('mouseenter', tooltipEnter)
-              .on('mouseleave', tooltipLeave)
-              .on('mousemove', tooltipMove);
+            //update lod lines
+            if (this.#lod) {
+
+              let updateLod = selection => {
+                selection
+                  .attr('class', d => `lod ${categoryLookup[d[this.#categoryKey]]}`)
+                  .attr(`${y}1`, d => {
+                    return nScale(lowestNValue);
+                  })
+                  .attr(`${y}2`, d => {
+                    return nScale(lowestNValue);
+                  })
+                  .attr(`${x}1`, (d, i) => {
+                    return cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d)
+                  })
+                  .attr(`${x}2`, (d, i) => {
+                    return cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d) + barWidth
+                  })
+                  .attr("opacity", 0)
+                  .attr("display", d => isNaN(d[this.#nKey]) ? "none" : "block")
+                  .style("stroke-dasharray", 2)
+                  .attr('stroke', (d, i) => checkContrastToWhite(determineRectFill(d, i, d[this.#categoryKey])) ? lightFontColour : darkFontColour)
+                  .transition()
+                  .duration(this.#transitionDuration)
+                  .attr("opacity", d => isNaN(d[this.#nKey]) ? 0 : 1)
+                  .attr(`${y}1`, d => {
+                    const input = isNaN(d[this.#lod]) ? 0 : d[this.#lod];
+                    return vertical ?
+                      nScale(input) :
+                      nScale(lowestNValue);
+                  })
+                  .attr(`${y}2`, d => {
+                    const input = isNaN(d[this.#lod]) ? 0 : d[this.#lod];
+                    return vertical ?
+                      nScale(input) :
+                      nScale(lowestNValue);
+                  })
+              }
+
+              g
+                .selectAll('line.lod')
+                .data(d => d[1])
+                .join(
+                  enter => {
+                    updateLod(enter.append('line'))
+                  },
+                  update => {
+                    updateLod(update)
+                  },
+                  exit => {
+                    exit
+                      .transition()
+                      .duration(this.#transitionDuration)
+                      .attr('opacity', 0)
+                      .attr(y, nScale(lowestNValue))
+                      .remove()
+                  }
+                )
+            }
           },
           exit => {
             // console.log(exit.selectAll('*'))
@@ -3841,38 +4787,53 @@ export class BarGraph {
             //     console.log('end remove everything')
             //     exit.remove()
             //   })
-
-            exit.selectAll('rect')
+            exit.selectAll('*')
               .transition()
               .duration(this.#transitionDuration)
               .attr('opacity', 0)
               .attr(h, 0)
               .attr(y, nScale(lowestNValue))
-              .on('end', () => {
-                // console.log('end remove everything')
-                exit.remove()
-              })
 
-            if (barLabels) {
-              exit.selectAll('text')
-                .transition()
-                .duration(this.#transitionDuration)
-                .attr('opacity', 0)
-                .attr(y, nScale(lowestNValue))
-            }
+            exit
+              .transition()
+              .duration(this.#transitionDuration)
+              .attr('data-remove', 0)
+              .remove()
+            // exit.selectAll('rect')
+            //   .transition()
+            //   .duration(this.#transitionDuration)
+            //   .attr('opacity', 0)
+            //   .attr(h, 0)
+            //   .attr(y, nScale(lowestNValue))
+            //   .on('end', () => {
+            //     console.log('end remove everything')
+            //     exit
+            //       .remove()
+            //   })
 
-            if (this.#displayUncertainties) {
-              exit.selectAll('g.uncertainty')
-                .transition()
-                .duration(this.#transitionDuration)
-                .attr(y, nScale(lowestNValue))
-                .attr('opacity', 0)
-            }
+            // if (barLabels) {
+            //   exit.selectAll('text')
+            //     .transition()
+            //     .duration(this.#transitionDuration)
+            //     .attr('opacity', 0)
+            //     .attr(y, nScale(lowestNValue))
+            // }
+
+            // if (this.#displayUncertainties) {
+            //   exit.selectAll('g.uncertainty')
+            //     .transition()
+            //     .duration(this.#transitionDuration)
+            //     .attr(y, nScale(lowestNValue))
+            //     .attr('opacity', 0)
+            // }
 
 
           }
         )
     }
+    //mobile touchstart, remove tooltip
+    window.addEventListener("touchstart", tooltipLeave);
+    // d3.selectAll(window).on('touchstart', tooltipLeave);
   }
   #renderAverageLines() {
     if (!this.#averageGroup)
@@ -3884,11 +4845,23 @@ export class BarGraph {
         enter => {
           let line = enter.append('line')
           // .attr("transform", d => `translate(${this.#cScale(d[this.#cKey])}, ${this.#nScale(d[this.#nKey])})`)
+          let x1 = this.#vertical ? 'x1' : 'y1'
+          let x2 = this.#vertical ? 'x2' : 'y2'
+          let y1 = this.#vertical ? 'y1' : 'x1'
+          let y2 = this.#vertical ? 'y2' : 'x2'
+
+          let x1Value = this.#vertical ?
+            this.#margins.l :
+            this.#margins.t;
+          let x2Value = this.#vertical ?
+            this.#width - this.#margins.r :
+            this.#height - this.#margins.b;
+
           line
-            .attr('y1', d => this.#nScale(d))
-            .attr('y2', d => this.#nScale(d))
-            .attr('x1', this.#margins.l)
-            .attr('x2', this.#width - this.#margins.r)
+            .attr(y1, d => this.#nScale(d))
+            .attr(y2, d => this.#nScale(d))
+            .attr(x1, x1Value)
+            .attr(x2, x2Value)
             .attr("stroke", (d, i) => this.#averageLinesColours[i])
             .attr("stroke-width", 2)
             .style("stroke-dasharray", (d, i) => {
@@ -3911,22 +4884,22 @@ export class BarGraph {
   }
   #renderAverageLinesLegend() {
     this.#legendGroup
-      .selectAll('g')
+      .selectAll('g.average-group')
       .data(this.#averageLines)
       .join(
         enter => {
           let lineLength = 30;
           let textOffset = this.#legendTextOffset
-          let legendIntervalSpacing = this.#legendCircleSpacing;
           const r = this.#legendRadius;
           const circleSpacing = this.#legendCircleSpacing;
+          const secondaryCircleSpacing = this.#legendSecondaryCircleSpacing;
           const spaceFromGraph = this.#legendSpacingFromGraph;
           const heightFromTop = this.#margins.t
           const legendPosition = this.#legendPosition ?? [this.#width - this.#margins.l - this.#margins.r + spaceFromGraph, heightFromTop]
 
           let g = enter.append('g');
           g
-            .attr('class', d => 'legend-group')
+            .attr('class', d => 'average-group')
             // .attr('data-category', (d, i) => this.#categoryLookup[d])
             // .attr('transform', (d, i) => `translate(${this.#legendOrientation == "h" ? legendIntervalSpacing * i : 0}, ${this.#legendOrientation == "v" ? legendIntervalSpacing * i : 0})`)
             .attr('transform', (d, i) => `translate(${legendPosition[0] - lineLength + (this.#legendOrientation == 'v' ? 0 : circleSpacing * i)}, ${legendPosition[1] + (this.#legendOrientation == 'v' ? circleSpacing * i : 0) + 30})`)
@@ -4010,18 +4983,25 @@ export class BarGraph {
         // console.log(hAxis)
       }
       let cAxisTitleExists = that.#cAxisTitle && that.#cAxisTitle.trim() != "";
-      let wrapWidth = that.#vertical ? that.#cScales[i].bandwidth() + that.#cScales[i].padding() : (cAxisTitleExists ? that.#cAxisTitleSpacing : that.#margins.l); //that.#cAxisTitleSpacing
+      let wrapWidth = that.#vertical ?
+        // that.#cScales[i].bandwidth() + that.#cScales[i].padding()
+        that.#cScales[i].step() :
+        (cAxisTitleExists ? that.#cAxisTitleSpacing : that.#margins.l); //that.#cAxisTitleSpacing
       let fitWidth = that.#vertical ? (cAxisTitleExists ? that.#cAxisTitleSpacing : that.#margins.b) : (cAxisTitleExists ? that.#cAxisTitleSpacing : that.#margins.l);
 
       let hAxisYPos = that.#vertical ? yPos : 0;
       let hAxisXPos = that.#vertical ? 0 : yPos;
 
-
+      // console.log(hAxis)
+      //add data attributes
+      hAxis.selectAll('.tick text')
+        .attr('data-content', d => d)
       if (that.#fitTickText) {
+        // console.log("wrapWidth", wrapWidth)
         hAxis
           .selectAll('.tick text')
           .attr('transform', `translate(${hAxisXPos}, ${hAxisYPos})`)
-          .call(that.#wrap, wrapWidth)
+          .call(that.#wrap, wrapWidth, that)
           .call(that.#fitToConstraints, that.#vertical ? that.#cAxisTitleSpacing : that.#cScales[i].bandwidth() + that.#cScales[i].padding(), that) //that.#cAxisTitleSpacing
         // .call(that.#fitToConstraints, that.#cAxisTitleSpacing, that) //that.#cAxisTitleSpacing
       }
@@ -4101,7 +5081,7 @@ export class BarGraph {
       this.#renderFancyAxes(axes, h)
     }
   }
-  #updateAxes() {
+  #updateAxes(nAxisOnly = false) {
     const that = this;
     const axes = this.#axesGroup
 
@@ -4118,10 +5098,11 @@ export class BarGraph {
     if (v == 'n') {
       axes
         .select(`.${v}`)
+        .attr('transform', `translate(${this.#margins.l},0)`)
         .transition().duration(this.#transitionDuration)
         .call(this.#axisGens[v]);
     }
-    else {
+    else if (!nAxisOnly) {
       let joinAxisText = () => {
         let arrayOfJoins = [];
         this.#cSeries.map((c, i) => {
@@ -4165,10 +5146,11 @@ export class BarGraph {
     if (h == 'n') {
       axes
         .select(`.${h}`)
+        .attr('transform', `translate(0, ${height})`)
         .transition().duration(this.#transitionDuration)
         .call(this.#axisGens[h]);
     }
-    else {
+    else if (!nAxisOnly) {
       let joinAxisText = () => {
         let arrayOfJoins = [];
         this.#cSeries.map((c, i) => {
@@ -4209,27 +5191,39 @@ export class BarGraph {
 
     const titles = this.#titleGroup
 
-    const graphTitle = titles.select('.graph-title')
+    let graphTitle = titles.select('.graph-title')
 
     // Render chart title
     if (graphTitle.empty() && this.#graphTitle) {
       //add title
-      titles
+      graphTitle = titles
         .append('text')
         .attr('class', 'graph-title')
-        .attr('x', (this.#width - this.#margins.r) / 2)
+        // .attr('x', (this.#width - this.#margins.r) / 2)
+        .attr('x', (this.#width + this.#margins.l - this.#margins.r) / 2)
+        // .attr('y', '1em')
         .attr('y', this.#margins.t / 2)
+        .attr('dy', 0)
         .attr('opacity', 1)
         .attr('text-anchor', 'middle')
         .text(this.#graphTitle)
-        .call(this.#wrap, this.#width)
+        .call(this.#wrap, this.#width - this.#width * 0.1)
+      //set y position of title after wrap
+      let tspanCount = graphTitle.selectAll('tspan').size();
+      // let yPos = this.#margins.t - (tspanCount + 1) * parseFloat(window.getComputedStyle(graphTitle.node()).fontSize)
+      // graphTitle.attr('transform', `translate(0, ${yPos})`)
     }
     else if (!graphTitle.empty() && graphTitle.text() !== this.#graphTitle) {
       //transition existing title to new title
       graphTitle
         .attr('opacity', 0)
         .text(this.#graphTitle)
-        .call(this.#wrap, this.#width)
+        .call(this.#wrap, this.#width - this.#width * 0.1)
+      //set y position of title after wrap
+      let tspanCount = graphTitle.selectAll('tspan').size();
+      // let yPos = this.#margins.t - (tspanCount + 1) * parseFloat(window.getComputedStyle(graphTitle.node()).fontSize)
+      // graphTitle.attr('transform', `translate(0, ${yPos})`)
+
       graphTitle
         .transition()
         .duration(this.#transitionDuration)
@@ -4278,7 +5272,7 @@ export class BarGraph {
         .attr('dominant-baseline', v == 'c' ? "hanging" : null)
         .html(vTitle);
 
-      vt.call(this.#wrap, vtAxisLength - vtAxisLength * 0.2)
+      vt.call(this.#wrap, vtAxisLength - vtAxisLength * 0.05)
     }
     else if (vAxisText !== vTitle) {
       // console.log(vAxis.join(" "))
@@ -4286,7 +5280,7 @@ export class BarGraph {
       vAxis
         .attr('opacity', 0)
         .text(vTitle)
-        .call(this.#wrap, vtAxisLength - vtAxisLength * 0.2)
+        .call(this.#wrap, vtAxisLength - vtAxisLength * 0.05)
 
       vAxis
         .transition()
@@ -4370,73 +5364,73 @@ export class BarGraph {
     // console.log(this.#barGroup.selectAll('rect'))
   }
   #addLegendHoverFade() {
-    if (!this.#selectedCategories){
+    if (!this.#selectedCategories) {
       this.#selectedCategories = this.#findSelectedValues();
     }
     // let that = this;
-  
+
     //mouseover
     let fadeOut = (selection) => {
       this.#selectedCategories = this.#findSelectedValues();
 
-        let targetClass = selection.attr('class').split(" ")[0]
-        
-        this.#selectedCategories = this.#findSelectedValues();
-        let rectSelectorArray = [];
-        let legendSelectorArray = [];
-        this.#selectedCategories.map(el => {
-          if (el != targetClass){
-            rectSelectorArray.push(`rect.${el}`);
-            legendSelectorArray.push(`circle.${el},text.${el}`)
-          }
-        })
-        
-        if (rectSelectorArray.length != 0){
-          let rectSelector = rectSelectorArray.join(",");
-          let legendSelector = legendSelectorArray.join(",");
-          
-          let rectGroups = this.#barGroup.selectAll(rectSelector)
-          let legendGroups = this.#legendGroup.selectAll(legendSelector);
-          
-          rectGroups
-            .attr('opacity', 0.3)
-          
-          legendGroups
-            .attr('opacity', 0.3)
-        }
+      let targetClass = selection.attr('class').split(" ")[0]
 
-        this.#barGroup.selectAll(`rect.${targetClass}`)
-          .attr('stroke', 'black')
-        
-        this.#legendGroup.selectAll(`circle.${targetClass}`)
-          .attr('stroke', 'black')
+      this.#selectedCategories = this.#findSelectedValues();
+      let rectSelectorArray = [];
+      let legendSelectorArray = [];
+      this.#selectedCategories.map(el => {
+        if (el != targetClass) {
+          rectSelectorArray.push(`rect.${el}`);
+          legendSelectorArray.push(`circle.${el},text.${el}`)
+        }
+      })
+
+      if (rectSelectorArray.length != 0) {
+        let rectSelector = rectSelectorArray.join(",");
+        let legendSelector = legendSelectorArray.join(",");
+
+        let rectGroups = this.#barGroup.selectAll(rectSelector)
+        let legendGroups = this.#legendGroup.selectAll(legendSelector);
+
+        rectGroups
+          .attr('opacity', 0.3)
+
+        legendGroups
+          .attr('opacity', 0.3)
+      }
+
+      this.#barGroup.selectAll(`rect.${targetClass}`)
+        .attr('stroke', 'black')
+
+      this.#legendGroup.selectAll(`circle.${targetClass}`)
+        .attr('stroke', 'black')
     }
-    
+
     //mouseout
     let fadeIn = (selection) => {
-        
-        let targetClass = selection.attr('class').split(" ")[0];
-        
-        this.#selectedCategories = this.#findSelectedValues();
-        
-        let rectSelector = this.#selectedCategories.map(el => `rect.${el}`).join(",");
-        let legendSelector = this.#selectedCategories.map(el => `circle.${el},text.${el}`).join(",");
-        
-        let rectGroups = this.#barGroup.selectAll(rectSelector);
-        let legendGroups = this.#legendGroup.selectAll(legendSelector);
-        
-        // console.log(selector)
 
-        rectGroups //:not(.${targetClass})
-          .attr('opacity', 1)
-        legendGroups
-          .attr('opacity', 1)
+      let targetClass = selection.attr('class').split(" ")[0];
 
-        this.#barGroup.selectAll(`rect.${targetClass}`)
-          .attr('stroke', null)
-        
-        this.#legendGroup.selectAll(`circle.${targetClass}`)
-          .attr('stroke', null)
+      this.#selectedCategories = this.#findSelectedValues();
+
+      let rectSelector = this.#selectedCategories.map(el => `rect.${el}`).join(",");
+      let legendSelector = this.#selectedCategories.map(el => `circle.${el},text.${el}`).join(",");
+
+      let rectGroups = this.#barGroup.selectAll(rectSelector);
+      let legendGroups = this.#legendGroup.selectAll(legendSelector);
+
+      // console.log(selector)
+
+      rectGroups //:not(.${targetClass})
+        .attr('opacity', 1)
+      legendGroups
+        .attr('opacity', 1)
+
+      this.#barGroup.selectAll(`rect.${targetClass}`)
+        .attr('stroke', null)
+
+      this.#legendGroup.selectAll(`circle.${targetClass}`)
+        .attr('stroke', null)
     }
 
     this.#legendGroup.selectAll('.legend-group')
@@ -4446,10 +5440,10 @@ export class BarGraph {
       .on('mouseout.fade', function(e, d) {
         fadeIn(d3.select(e.target))
       })
-      .on('focus.fade', function(e, d){
+      .on('focus.fade', function(e, d) {
         fadeOut(d3.select(e.target).select('circle'))
       })
-      .on('focusout.fade', function(e,d){
+      .on('focusout.fade', function(e, d) {
         fadeIn(d3.select(e.target).select('circle'))
       })
   }
@@ -4491,6 +5485,8 @@ export class BarGraph {
     const h = vertical ? 'height' : 'width';
     const w = vertical ? 'width' : 'height';
 
+    let lowestNValue = this.#grouped && this.#log ? this.#logMin : 0;
+
     // Create subgroups for each bar series
     const first = this.#vertical ? 0 : 1;
     const last = this.#vertical ? 1 : 0;
@@ -4519,6 +5515,14 @@ export class BarGraph {
 
       legend.selectAll(`circle.${classVal}`)
         .classed('selected', false);
+
+      if (that.#htmlLegend) {
+        that.#htmlLegend.selectAll(`li.${classVal}`)
+          .classed('selected', false)
+          .transition()
+          .duration(transitionDuration)
+          .style("opacity", 0.5);
+      }
     }
 
     function reverseFadeCenter(classVal) {
@@ -4534,10 +5538,17 @@ export class BarGraph {
 
       legend.selectAll(`circle.${classVal}`)
         .classed('selected', true);
+
+      if (that.#htmlLegend) {
+        that.#htmlLegend.selectAll(`li.${classVal}`)
+          .classed('selected', true)
+          .transition()
+          .duration(transitionDuration)
+          .style("opacity", 1);
+      }
     }
 
     let shiftSelectedGroupRect = (barGroups) => {
-      let lowestNValue = this.#grouped && this.#log ? this.#min : 0;
       //expand the rest of the selected bars
       let selector = this.#selectedCategories.map(el => `rect.${el}`).join(",");
       // console.log(selector)
@@ -4547,11 +5558,11 @@ export class BarGraph {
           .duration(this.#transitionDuration)
           .attr(w, cSubScale.bandwidth())
           .attr(x, (d, i) => {
-            return cSubScale(d[this.#categoryKey]) + this.#calcGroupedXPos(d)
+            return cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d)
           })
           .attr(h, d => {
             let height = Math.abs(nScale(d[this.#nKey]) - nScale(lowestNValue))
-            return height == 0 || isNaN(height) ? 0.1 : height
+            return this.#calcBarHeight(height)
           })
           .attr(y, d => {
             const input = isNaN(d[this.#nKey]) ? 0 : d[this.#nKey];
@@ -4565,7 +5576,6 @@ export class BarGraph {
 
     let shiftSelectedGroupUncertainties = () => {
       let uncertaintySelector = this.#selectedCategories.map(el => `g.uncertainty[data-category='${el}']`);
-      // console.log("uncertaintySelector", uncertaintySelector)
       if (uncertaintySelector.length !== 0) {
         //grab those and move them to their new home :D. Before calling the method, hide the ones that don't fit
         bars.selectAll(uncertaintySelector).each(function(d) {
@@ -4589,16 +5599,43 @@ export class BarGraph {
           .transition()
           .duration(this.#transitionDuration)
           .attr(x, (d, i) => {
-            return cSubScale(d[this.#categoryKey]) + this.#calcGroupedXPos(d) + cSubScale.bandwidth() / 2
+            return cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d) + cSubScale.bandwidth() / 2
           })
           .attr(y, d => {
-            // const input = isNaN(d[this.#nKey]) ? 0 : d[this.#nKey];
-            const input = isNaN(d[this.#nKey]) ? 0 : (this.#displayUncertainties && d[this.#upperUncertainty] ? d[this.#upperUncertainty] : d[this.#nKey]);
-            return nScale(input) + (vertical ? -10 : 5)
+            return this.#determineGroupedLabelPositon(d)
           })
           .attr('opacity', function(d) {
-            let dimensions = that.#calculateTextDimensions(d.val, that.#getFullFont(this))
+            let dimensions = that.#calculateTextDimensions(that.#getLabel(d[that.#nKey], d, proportional), that.#getFullFont(this))
             return that.#labelFitsGroupedBar(dimensions.width, dimensions.height, d) ? 1 : 0;
+          })
+      }
+    }
+
+    let shiftSelectedGroupLods = () => {
+      let lodSelector = this.#selectedCategories.map(el => `line.lod.${el}`).join(",");
+      // console.log(lodSelector)
+      if (lodSelector.length !== 0) {
+        bars.selectAll(lodSelector)
+          .transition()
+          .duration(this.#transitionDuration)
+          .attr("opacity", d => isNaN(d[this.#nKey]) ? 0 : 1)
+          .attr(`${x}1`, (d, i) => {
+            return cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d)
+          })
+          .attr(`${x}2`, (d, i) => {
+            return cSubScale(d[this.#categoryKey]) + this.calcGroupedXPos(d) + cSubScale.bandwidth()
+          })
+          .attr(`${y}1`, d => {
+            const input = isNaN(d[this.#lod]) ? 0 : d[this.#lod];
+            return vertical ?
+              nScale(input) :
+              nScale(lowestNValue);
+          })
+          .attr(`${y}2`, d => {
+            const input = isNaN(d[this.#lod]) ? 0 : d[this.#lod];
+            return vertical ?
+              nScale(input) :
+              nScale(lowestNValue);
           })
       }
     }
@@ -4607,7 +5644,6 @@ export class BarGraph {
       // if (!proportional) {
       //non-proportional: sum the values of the removed items below the current index
       let subValue = 0
-
       removed.map(el => {
         let matchedGroup = true;
         cSeries.map(c => {
@@ -4651,6 +5687,8 @@ export class BarGraph {
 
       this.initData(categories);
 
+      console.log(this.#proportionalStack)
+
       return this.#proportionalStack; //stackData, cKeys
     }
 
@@ -4668,14 +5706,6 @@ export class BarGraph {
     }
 
     let getRowInData = (proportionalStack, identifiers, d) => {
-      // console.log(subSeries, d)
-
-      // let currentCValues = [];
-
-      // this.#cSeries.map(c => {
-      //   currentCValues.push(d[0].data[c])
-      // })
-
       let layer = proportionalStack;
 
       identifiers.map((cVal, i) => {
@@ -4689,15 +5719,6 @@ export class BarGraph {
           layer = layer.find(l => l.key == cVal)
         }
       })
-
-      // console.log(layer)
-
-      // let numSelected = subSeries.length;
-      // let remainder = (i) % numSelected
-      // let multiple = Math.floor((i) / numSelected)
-      // console.log(proportionalStack, numSelected, i)
-
-      // let row = proportionalStack[multiple][remainder]
       return layer;
     }
 
@@ -4724,8 +5745,6 @@ export class BarGraph {
           }
         }
       }
-      console.log()
-
       return shiftToY;
     }
 
@@ -4798,6 +5817,22 @@ export class BarGraph {
 
           shiftSelectedGroupUncertainties()
         }
+        
+        //shift lods
+        if (this.#lod) {
+          let notSelectorLod = notSelected.map(el => `line.lod.${el}`).join(",");
+          let lodGroups = bars.selectAll(notSelectorLod)
+
+          //for labels that disappear
+          lodGroups
+            .transition()
+            .duration(this.#transitionDuration)
+            .attr(y, d => {
+              return vertical ? bottomAxisPosition : leftAxisPosition
+            })
+            .attr('opacity', 0)
+          shiftSelectedGroupLods()
+        }
 
         //move the rest of the selected bars to their respective locations 
         shiftSelectedGroupRect(barGroups)
@@ -4827,6 +5862,8 @@ export class BarGraph {
               "data": d[0].data, //group: d[cSeries]
               "value": Math.abs(d[0][last] - d[0][first])
             })
+
+            // console.log(removed)
 
             let subValue = calculateSubtractionValue(currIndex, removed, d)
             // console.log(nScale(d[0][vertical ? first : last] - subValue))
@@ -4876,13 +5913,8 @@ export class BarGraph {
             .attr(y, function(d, i) {
               // console.log(d)
               if (!proportional) {
-                // const input = isNaN(d[this.#nKey]) ? 0 : d[this.#nKey];
-                // return vertical ?
-                //   nScale(input) :
-                //   nScale(lowestNValue);
-                // let currentClass = d3.select(this).attr('class')
                 let currIndex = categories.indexOf(d.key)
-
+                // console.log('d', d)
                 let subValue = calculateSubtractionValue(currIndex, removed, d)
                 // console.log('subValueSlide', subValue, that.#stackData)
                 return nScale(d[0][last] - subValue);
@@ -4898,13 +5930,13 @@ export class BarGraph {
             .attr(h, (d, i) => {
               if (!proportional) {
                 let height = nScale(d[0][first]) - nScale(d[0][last]);
-                return height == 0 || isNaN(height) ? 0.1 : height
+                return this.#calcBarHeight(height)
               }
               else {
                 let identifiers = getRowIdentifiers(d);
                 let row = getRowInData(proportionalStack, identifiers, d)[0]
                 let height = nScale(row[first]) - nScale(row[last]);
-                return height == 0 || isNaN(height) ? 0.1 : height;
+                return this.#calcBarHeight(height);
               }
             })
 
@@ -4928,7 +5960,6 @@ export class BarGraph {
                   let row = getRowInData(proportionalStack, identifiers, d)[0]
                   return nScale(row[vertical ? last : first] - Math.abs(row[last] - row[first]) / 2);
                 }
-
               })
               .attr('opacity', function(d, i) {
                 // d = proportional ? getRowInData(proportionalStack, d) : d
@@ -4936,7 +5967,7 @@ export class BarGraph {
                   let identifiers = getRowIdentifiers(d);
                   d = getRowInData(proportionalStack, identifiers, d)
                 }
-                let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0], proportional), that.#getFullFont(this))
+                let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0][1] - d[0][0], d, proportional), that.#getFullFont(this))
                 return that.#labelFitsStackedBar(dimensions.width, dimensions.height, nScale, d[0]) ? 1 : 0;
               })
               .tween("text", function(d, i) {
@@ -4961,10 +5992,40 @@ export class BarGraph {
                     let identifiers = getRowIdentifiers(d);
                     d = getRowInData(proportionalStack, identifiers, d)
                   }
-                  let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0], proportional), that.#getFullFont(this))
+                  let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0][1] - d[0][0], d, proportional), that.#getFullFont(this))
                   return that.#labelFitsStackedBar(dimensions.width, dimensions.height, nScale, d[0]) ? 'block' : 'none';
                 })
               })
+          }
+          if (this.#displayStackedSums) {
+
+            let calcNewStackedSum = (d) => {
+              //gets smallest cat, wont work with nested for now
+              let smallestCat = this.#cSeries[this.#cSeries.length - 1]
+              let cat = d.data[0][0].data[smallestCat]
+              let subtractionValue = 0;
+              removed.map(el => {
+                if (el.data[smallestCat] == cat) {
+                  subtractionValue += el.value;
+                }
+              })
+              return d.value - subtractionValue;
+            }
+
+            let increment = 0;
+            let stackedSum = bars.selectAll('text.stackedSum')
+              .html(d => {
+                return this.#getLabel(calcNewStackedSum(d), d, this.#proportional);
+              })
+
+            stackedSum
+              .transition()
+              .duration(this.#transitionDuration)
+              .attr(y, d => {
+                return this.#nScale(calcNewStackedSum(d)) + (this.#vertical ? -5 : 5)
+              })
+              .attr(x, d => d.xPos)
+              .attr('opacity', 1)
           }
         }
       }
@@ -4987,6 +6048,9 @@ export class BarGraph {
         }
         if (this.#displayUncertainties) {
           shiftSelectedGroupUncertainties()
+        }
+        if (this.#lod) {
+          shiftSelectedGroupLods()
         }
       }
       else {
@@ -5040,13 +6104,13 @@ export class BarGraph {
           .attr(h, (d, i) => {
             if (!proportional) {
               let height = nScale(d[0][first]) - nScale(d[0][last]);
-              return height == 0 || isNaN(height) ? 0.1 : height
+              return this.#calcBarHeight(height)
             }
             else {
               let identifiers = getRowIdentifiers(d);
               let row = getRowInData(proportionalStack, identifiers, d)[0]
               let height = nScale(row[first]) - nScale(row[last]);
-              return height == 0 || isNaN(height) ? 0.1 : height;
+              return this.#calcBarHeight(height);
             }
           })
 
@@ -5075,7 +6139,7 @@ export class BarGraph {
                 let identifiers = getRowIdentifiers(d);
                 d = getRowInData(proportionalStack, identifiers, d)
               }
-              let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0], proportional), that.#getFullFont(this))
+              let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0][1] - d[0][0], d, proportional), that.#getFullFont(this))
               return that.#labelFitsStackedBar(dimensions.width, dimensions.height, nScale, d[0]) ? 1 : 0;
             })
             .tween("text", function(d, i) {
@@ -5100,10 +6164,39 @@ export class BarGraph {
                   let identifiers = getRowIdentifiers(d);
                   d = getRowInData(proportionalStack, identifiers, d)
                 }
-                let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0], proportional), that.#getFullFont(this))
+                let dimensions = that.#calculateTextDimensions(that.#getLabel(d[0][1] - d[0][0], d, proportional), that.#getFullFont(this))
                 return that.#labelFitsStackedBar(dimensions.width, dimensions.height, nScale, d[0]) ? 'block' : 'none';
               })
             })
+        }
+        if (this.#displayStackedSums) {
+          let calcNewStackedSum = (d) => {
+            //gets smallest cat, wont work with nested for now
+            let smallestCat = this.#cSeries[this.#cSeries.length - 1]
+            let cat = d.data[0][0].data[smallestCat]
+            let subtractionValue = 0;
+            removed.map(el => {
+              if (el.data[smallestCat] == cat) {
+                subtractionValue += el.value;
+              }
+            })
+            return d.value - subtractionValue;
+          }
+
+          let increment = 0;
+          let stackedSum = bars.selectAll('text.stackedSum')
+            .html(d => {
+              return this.#getLabel(calcNewStackedSum(d), d, this.#proportional);
+            })
+
+          stackedSum
+            .transition()
+            .duration(this.#transitionDuration)
+            .attr(y, d => {
+              return this.#nScale(calcNewStackedSum(d)) + (this.#vertical ? -5 : 5)
+            })
+            .attr(x, d => d.xPos)
+            .attr('opacity', 1)
         }
       }
     }
@@ -5112,22 +6205,8 @@ export class BarGraph {
       //reinitialize all the nAxis variables to accomodate the removed bars, and update it
       this.initNScale(this.#log, false);
 
-      let nAxisOptions = {};
-      let cAxisOptions = {};
-      if (this.#gridlines) {
-        const gridHeight = this.#height - this.#margins.b - this.#margins.t;
-        const gridWidth = this.#width - this.#margins.l - this.#margins.r;
-        const gridlineLength = this.#vertical ? -gridWidth : -gridHeight;
-
-        nAxisOptions["tickSizeInner"] = gridlineLength
-        nAxisOptions["tickPadding"] = 10
-      }
-      if (this.#proportional && !this.#grouped) {
-        nAxisOptions["tickFormat"] = d => d + '%';
-      }
-
-      this.initAxes(cAxisOptions, nAxisOptions);
-      this.#updateAxes();
+      this.initAxes();
+      this.#updateAxes(true);
 
       //update local reference to the nScale
       nScale = this.#nScale;
@@ -5144,10 +6223,11 @@ export class BarGraph {
 
           if (circle.classed("selected") && classVal != clickedClass) {
             fadeLegendCenter(classVal)
-
           }
         })
-        updateNAxis()
+        if (!this.#interactiveFixedAxis) {
+          updateNAxis()
+        }
         removeBars()
         collapsed = true;
       }
@@ -5155,7 +6235,9 @@ export class BarGraph {
         categoriesBeforeCollapse.map(el => {
           reverseFadeCenter(el)
         })
-        updateNAxis()
+        if (!this.#interactiveFixedAxis) {
+          updateNAxis()
+        }
         addBars()
         collapsed = false;
       }
@@ -5166,27 +6248,35 @@ export class BarGraph {
 
     barGroups.selectAll("rect")
       .on('click', function(e, d) {
-        let clicked = d3.select(this)
-        let clickedClass = clicked.attr("class");
+        if (that.#interactive) {
+          let clicked = d3.select(this)
+          let clickedClass = clicked.attr("class");
 
-        barClicked(clickedClass)
+          barClicked(clickedClass)
 
-        if (that.#callbackClick) {
-          that.#callbackClick(d)
+          if (that.#callbackClick) {
+            that.#callbackClick(d)
+          }
         }
       })
       .on('mouseover', function(e, d) {
-        if (that.#callbackHover) {
-          that.#callbackHover(d)
+        if (that.#interactive) {
+          if (that.#callbackHover) {
+            that.#callbackHover(d)
+          }
+          d3.select(this).attr('stroke', 'black')
         }
-        d3.select(this).attr('stroke', 'black')
       })
       .on('mouseout', function(e, d) {
-        d3.select(this).attr('stroke', null)
+        if (that.#interactive) {
+          d3.select(this).attr('stroke', null)
+        }
       })
       .on('focus', (e, d) => {
-        if (this.#callbackHover) {
-          this.#callbackHover(d);
+        if (this.#interactive) {
+          if (this.#callbackHover) {
+            this.#callbackHover(d);
+          }
         }
       })
 
@@ -5207,18 +6297,24 @@ export class BarGraph {
             reverseFadeCenter(categoryLookup[el])
 
           })
-          updateNAxis()
+          if (!this.#interactiveFixedAxis) {
+            updateNAxis()
+          }
           addBars()
         }
         else {
           fadeLegendCenter(classVal)
-          updateNAxis()
+          if (!this.#interactiveFixedAxis) {
+            updateNAxis()
+          }
           removeBars()
         }
       }
       else {
         reverseFadeCenter(classVal)
-        updateNAxis()
+        if (!this.#interactiveFixedAxis) {
+          updateNAxis()
+        }
         addBars()
       }
     }
@@ -5226,40 +6322,65 @@ export class BarGraph {
     //legend interaction
     legend.selectAll('circle')
       .on('click', (e, d) => {
-        let selection = d3.select(e.target)
-        // legendClicked(selection);
-        if (this.#legendInteractionType == "toggle") {
-          legendClicked(selection);
-        }
-        else if (this.#legendInteractionType == 'isolate') {
-          barClicked(selection.attr('class').split(' ')[0]);
+        if (this.#interactive) {
+          let selection = d3.select(e.target)
+          // legendClicked(selection);
+          if (this.#legendInteractionType == "toggle") {
+            legendClicked(selection);
+          }
+          else if (this.#legendInteractionType == 'isolate') {
+            barClicked(selection.attr('class').split(' ')[0]);
+          }
+
+          if (this.#callbackLegendClick) {
+            this.#callbackLegendClick(d)
+          }
         }
       });
     legend.selectAll('text')
       .on('click', (e, d) => {
-        let clickedClass = d3.select(e.target).attr("class")
-        let attachedCircle = legend.selectAll(`circle.${clickedClass}`)
-        if (this.#legendInteractionType == "toggle") {
-          legendClicked(attachedCircle);
-        }
-        else if (this.#legendInteractionType == 'isolate') {
-          barClicked(clickedClass.split(' ')[0]);
+        if (this.#interactive) {
+          let clickedClass = d3.select(e.target).attr("class")
+          let attachedCircle = legend.selectAll(`circle.${clickedClass}`)
+          if (this.#legendInteractionType == "toggle") {
+            legendClicked(attachedCircle);
+          }
+          else if (this.#legendInteractionType == 'isolate') {
+            barClicked(clickedClass.split(' ')[0]);
+          }
+
+          if (this.#callbackLegendClick) {
+            this.#callbackLegendClick(d)
+          }
         }
       });
 
     legend.selectAll('g')
       .on('mouseover', (e, d) => {
-        if (this.#callbackLegendHover) {
-          this.#callbackLegendHover(d);
+        if (this.#interactive) {
+          if (this.#callbackLegendHover) {
+            this.#callbackLegendHover(d);
+          }
         }
       })
       .on('focus', (e, d) => {
-        if (this.#callbackLegendHover) {
-          this.#callbackLegendHover(d);
+        if (this.#interactive) {
+          if (this.#callbackLegendHover) {
+            this.#callbackLegendHover(d);
+          }
         }
       })
   }
+  #getColour(d, i) {
+    let myColour = this.#colourScale(d);
+    let colourIndex = this.#colourSeries.indexOf(myColour);
+    if (this.#textures && this.#textureSeries[colourIndex] != 'solid') {
+      return this.#textureSeries[colourIndex].url();
+    }
+    return myColour;
+  }
   #renderLegend() {
+    let that = this;
     if (!this.#legendGroup)
       this.#legendGroup = this.#container.append('g').attr('class', 'legend')
     const legend = this.#legendGroup
@@ -5268,6 +6389,7 @@ export class BarGraph {
     const r = this.#legendRadius;
     const textOffset = this.#legendTextOffset;
     const circleSpacing = this.#legendCircleSpacing;
+    const secondaryCircleSpacing = this.#legendSecondaryCircleSpacing;
     const spaceFromGraph = this.#legendSpacingFromGraph;
     const heightFromTop = this.#margins.t
     // console.log("legendPos", this.#l)
@@ -5276,6 +6398,7 @@ export class BarGraph {
     const colourScale = this.#colourScale;
 
     const categoryLookup = this.#categoryLookup;
+    const transitionDuration = this.#transitionDuration;
 
     legend.attr('display', this.#displayLegend ? "block" : "none")
 
@@ -5331,7 +6454,14 @@ export class BarGraph {
     dummyLegend.remove()
 
     legend.selectAll('g.legend-group')
-      .data(this.#categories)
+      .data(() => {
+        if (this.#legendReverse) {
+          return [...this.#categories].reverse()
+        }
+        else {
+          return this.#categories;
+        }
+      })
       .join(
         (enter) => {
           let g = enter.append('g')
@@ -5361,7 +6491,7 @@ export class BarGraph {
             })
             .attr('cy', (d, i) => {
               if (this.#legendItemWrapCounter) {
-                return legendPosition[1] + (this.#legendOrientation == 'v' ? (circleSpacing * (i % this.#legendItemWrapCounter)) : (circleSpacing * Math.floor(i / this.#legendItemWrapCounter)))
+                return legendPosition[1] + (this.#legendOrientation == 'v' ? (circleSpacing * (i % this.#legendItemWrapCounter)) : (secondaryCircleSpacing * Math.floor(i / this.#legendItemWrapCounter)))
               }
               else
               if (this.#detectLegendSpacing) {
@@ -5374,11 +6504,7 @@ export class BarGraph {
             .attr('opacity', 0)
             .attr('fill-opacity', 0)
             .attr('fill', (d, i) => {
-              let myColour = colourScale(d);
-              if (this.#textures && this.#textureSeries[i] != 'solid') {
-                return this.#textureSeries[i].url();
-              }
-              return myColour
+              return this.#getColour(d, i)
             })
             .classed('selected', true)
             .transition()
@@ -5393,9 +6519,10 @@ export class BarGraph {
             .attr('alignment-baseline', 'middle')
             .attr('dominant-baseline', 'middle')
             .attr('x', (d, i) => {
-              if (!this.#detectLegendSpacing)
-                return legendPosition[0] + textOffset + (this.#legendOrientation == 'v' ? 0 : (circleSpacing) * i)
-              else {
+              if (this.#legendItemWrapCounter) {
+                return legendPosition[0] + textOffset + (this.#legendOrientation == 'v' ? circleSpacing * Math.floor(i / this.#legendItemWrapCounter) : circleSpacing * (i % this.#legendItemWrapCounter))
+              }
+              else if (this.#detectLegendSpacing) {
                 let spacing
                 if (i == 0) {
                   spacing = 0;
@@ -5405,18 +6532,27 @@ export class BarGraph {
                 }
                 return legendPosition[0] + textOffset + (this.#legendOrientation == 'v' ? 0 : spacing)
               }
+              return legendPosition[0] + textOffset + (this.#legendOrientation == 'v' ? 0 : (circleSpacing) * i)
             })
-            .attr('y', (d, i) => legendPosition[1] + (this.#legendOrientation == 'v' ? circleSpacing * i : 0))
+            .attr('y', (d, i) => {
+              if (this.#legendItemWrapCounter) {
+                return legendPosition[1] + (this.#legendOrientation == 'v' ? (circleSpacing * (i % this.#legendItemWrapCounter)) : (secondaryCircleSpacing * Math.floor(i / this.#legendItemWrapCounter)))
+              }
+              return legendPosition[1] + (this.#legendOrientation == 'v' ? circleSpacing * i : 0)
+            })
             .attr('opacity', 0)
+            .text(d => d)
+
+          text
             .transition()
             .duration(this.#transitionDuration)
             .attr('opacity', 1)
 
-          text.text(d => d)
-          if (this.#interactive) {
-            circle.attr('cursor', 'pointer')
-            text.attr('cursor', 'pointer')
-          }
+
+          // if (this.#interactive) {
+          circle.attr('cursor', this.#interactive ? 'pointer' : 'auto')
+          text.attr('cursor', this.#interactive ? 'pointer' : 'auto')
+          // }
         },
         (update) => {
           //circle
@@ -5435,17 +6571,14 @@ export class BarGraph {
             })
             .attr('fill-opacity', 1)
             .attr('fill', (d, i) => {
-              let myColour = colourScale(d);
-              if (this.#textures && this.#textureSeries[i] != 'solid') {
-                return this.#textureSeries[i].url();
-              }
-              return myColour
+              return this.#getColour(d, i)
             })
             .attr('r', r)
             .attr('cx', (d, i) => {
-              if (!this.#detectLegendSpacing)
-                return legendPosition[0] + (this.#legendOrientation == 'v' ? 0 : circleSpacing * i)
-              else {
+              if (this.#legendItemWrapCounter) {
+                return legendPosition[0] + (this.#legendOrientation == 'v' ? circleSpacing * Math.floor(i / this.#legendItemWrapCounter) : circleSpacing * (i % this.#legendItemWrapCounter))
+              }
+              else if (this.#detectLegendSpacing) {
                 let spacing
                 if (i == 0) {
                   spacing = 0;
@@ -5456,13 +6589,19 @@ export class BarGraph {
                 // console.log(spacing)
                 return legendPosition[0] + (this.#legendOrientation == 'v' ? 0 : spacing)
               }
+              return legendPosition[0] + (this.#legendOrientation == 'v' ? 0 : circleSpacing * i)
+
             })
             .attr('cy', (d, i) => {
-              if (!this.#detectLegendSpacing)
-                return legendPosition[1] + (this.#legendOrientation == 'v' ? circleSpacing * i : 0)
-              else {
+              if (this.#legendItemWrapCounter) {
+                return legendPosition[1] + (this.#legendOrientation == 'v' ? (circleSpacing * (i % this.#legendItemWrapCounter)) : (secondaryCircleSpacing * Math.floor(i / this.#legendItemWrapCounter)))
+              }
+              else
+              if (this.#detectLegendSpacing) {
                 return legendPosition[1] + (this.#legendOrientation == 'v' ? circleSpacing * i : 0)
               }
+              return legendPosition[1] + (this.#legendOrientation == 'v' ? circleSpacing * i : 0)
+
             })
             .transition().duration(this.#transitionDuration)
             .attr('opacity', 1)
@@ -5486,9 +6625,10 @@ export class BarGraph {
 
           text
             .attr('x', (d, i) => {
-              if (!this.#detectLegendSpacing)
-                return legendPosition[0] + textOffset + (this.#legendOrientation == 'v' ? 0 : (circleSpacing) * i)
-              else {
+              if (this.#legendItemWrapCounter) {
+                return legendPosition[0] + textOffset + (this.#legendOrientation == 'v' ? circleSpacing * Math.floor(i / this.#legendItemWrapCounter) : circleSpacing * (i % this.#legendItemWrapCounter))
+              }
+              else if (this.#detectLegendSpacing) {
                 let spacing
                 if (i == 0) {
                   spacing = 0;
@@ -5498,17 +6638,23 @@ export class BarGraph {
                 }
                 return legendPosition[0] + textOffset + (this.#legendOrientation == 'v' ? 0 : spacing)
               }
+              return legendPosition[0] + textOffset + (this.#legendOrientation == 'v' ? 0 : (circleSpacing) * i)
             })
-            .attr('y', (d, i) => legendPosition[1] + (this.#legendOrientation == 'v' ? circleSpacing * i : 0))
+            .attr('y', (d, i) => {
+              if (this.#legendItemWrapCounter) {
+                return legendPosition[1] + (this.#legendOrientation == 'v' ? (circleSpacing * (i % this.#legendItemWrapCounter)) : (secondaryCircleSpacing * Math.floor(i / this.#legendItemWrapCounter)))
+              }
+              return legendPosition[1] + (this.#legendOrientation == 'v' ? circleSpacing * i : 0)
+            })
             .transition()
             .duration(this.#transitionDuration)
             .attr('opacity', 1)
 
 
-          if (this.#interactive) {
-            circle.attr('cursor', 'pointer')
-            text.attr('cursor', 'pointer')
-          }
+          // if (this.#interactive) {
+          circle.attr('cursor', this.#interactive ? 'pointer' : 'auto')
+          text.attr('cursor', this.#interactive ? 'pointer' : 'auto')
+          // }
         },
         (exit) => {
           // exit.select('text')
@@ -5525,6 +6671,86 @@ export class BarGraph {
         }
       )
 
+    //add an html legend at the selection specified
+    if (this.#htmlLegend) {
+      //if more than one legend item, build the legend
+      if (this.#htmlLegendHideSingle && this.#categories.length <= 1) {
+        this.#htmlLegend.html("")
+      }
+      else {
+        this.#htmlLegend.html("")
+        this.#htmlLegend
+          .style("list-style", "none")
+          .style("text-align", "center")
+          // .style("text-wrap", "balance")
+          .attr('tabindex', 0)
+
+        this.#categories
+          .forEach((text, i) => {
+            //add legend item
+            let li = this.#htmlLegend
+              .append('li')
+              .style("display", "inline-block")
+              .style("margin-right", "15px")
+              .style("margin-left", "15px")
+              .style("text-align", "left")
+              // .classed(`val${i}`, true)
+              .classed(categoryLookup[text], true)
+            // .attr('class', d => categoryLookup[d])
+
+            //simulate the click, and the opacity
+            // if (this.#interactive) {
+            li.on('click', function() {
+              if (that.#interactive) {
+                legend.select(`text.${categoryLookup[text]}`).dispatch('click')
+                let selection = d3.select(this)
+                // let selected = selection.classed('selected')
+                // selection
+                //   .classed('selected', !selected)
+                //   .transition()
+                //   .duration(transitionDuration)
+                //   .style('opacity', selected ? 1 : 0.3)
+
+              }
+            })
+
+            li.style('cursor', this.#interactive ? 'pointer' : 'auto')
+            // }
+
+
+            let div = li.append('div')
+              .attr('class', 'listDiv')
+              .style("display", "grid")
+              .style("grid-template-columns", "30px auto")
+
+            // div.append('span')
+            //   .attr('class', 'legend-colour')
+            //   .style('background-color', this.#colourScale(text))
+            //   .style("border", "1px solid #ccc")
+            //   .style("width", "20px")
+            //   .style("height", "20px")
+            //   .style("position", "relative")
+            //   .style("top", "50%")
+            //   .style("transform", "translate(0, -8px)")
+            div.append('svg')
+              .attr('width', "20px")
+              .attr('height', "20px")
+              .style("position", "relative")
+              .style("top", "50%")
+              .style("transform", "translate(0, -8px)")
+              .append('rect')
+              .attr('width', "20px")
+              .attr('height', "20px")
+              .attr('fill', () => {
+                return this.#getColour(text, i)
+              })
+
+            div.append('span')
+              .attr('class', 'legend-text')
+              .text(text)
+          })
+      }
+    }
   }
   #findSelectedValues() {
     let selectedValues = [];
@@ -5560,9 +6786,10 @@ export class BarGraph {
               children
                 .attr('tabindex', 0);
               children.node().focus(); //first child
-              legendGroups
-                .attr('tabindex', 0);
-
+              if (this.#displayLegend) {
+                legendGroups
+                  .attr('tabindex', 0);
+              }
               // console.log('entered container')
             }
           }
@@ -5573,9 +6800,11 @@ export class BarGraph {
               .filter(d => selectedValues.includes(this.#categoryLookup[this.#grouped ? d[this.#categoryKey] : d.key]))
             rects.attr('tabindex', 0)
             rects.node().focus();
-            let legendGroups = this.#legendGroup.selectAll('.legend-group')
-            legendGroups
-              .attr('tabindex', 0);
+            if (this.#displayLegend) {
+              let legendGroups = this.#legendGroup.selectAll('.legend-group')
+              legendGroups
+                .attr('tabindex', 0);
+            }
           }
           //go deeper in grouping on enter
           else if (targetSelection.attr('class') == 'bar-group') {
@@ -5613,12 +6842,13 @@ export class BarGraph {
             selectedValues = this.#findSelectedValues();
 
             //identify selectable and unselectable rectangles
-            let barGroups = bars.selectAll('g');
+            let barGroups = bars.selectAll('g.bar-group');
+            // console.log(barGroups)
             let rects = barGroups.selectAll('rect')
-              .filter(d => selectedValues.includes(this.#categoryLookup[this.#grouped ? d.type : d.key]))
+              .filter(d => selectedValues.includes(this.#categoryLookup[this.#grouped ? d[this.#categoryKey] : d.key]))
 
             let notSelectedRects = barGroups.selectAll('rect')
-              .filter(d => !selectedValues.includes(this.#categoryLookup[this.#grouped ? d.type : d.key]))
+              .filter(d => !selectedValues.includes(this.#categoryLookup[this.#grouped ? d[this.#categoryKey] : d.key]))
 
             //set all tabindexes of selectable and unselectable rectangles
             rects.attr('tabindex', 0)
@@ -5630,7 +6860,7 @@ export class BarGraph {
         }
         //get out of inner indexes, reset to svg
         else if (e.key == 'Escape') {
-          bars.selectAll('g').attr('tabindex', -1);
+          bars.selectAll('g.bar-group').attr('tabindex', -1);
           this.#legendGroup.selectAll('.legend-group').attr('tabindex', -1)
           container.node().focus();
           // console.log('escape')
@@ -5639,7 +6869,7 @@ export class BarGraph {
         //check where in dom. If leaving graph, hide indexes from order.
         else if (e.key == "Tab") {
           // console.log(e)
-          let barGroups = bars.selectAll('g');
+          let barGroups = bars.selectAll('g.bar-group');
           let rects = bars.selectAll('rect');
           let legendGroups = this.#legendGroup.selectAll('.legend-group');
 
@@ -5695,7 +6925,7 @@ export class BarGraph {
       .on('mousedown', (e) => {
         let selectedValues = this.#findSelectedValues();
         // console.log('mousedown', selectedValues)
-        let barGroups = bars.selectAll('g');
+        let barGroups = bars.selectAll('g.bar-group');
         let rects = bars.selectAll('rect');
 
         let barArr = Array.from(barGroups._groups[0])
@@ -5726,12 +6956,12 @@ export class BarGraph {
         // let rects = d3.select(e.target.parentNode).selectAll('rect')
         let rects = bars.selectAll('rect')
           .filter(d => {
-            return selectedValues.includes(this.#categoryLookup[this.#grouped ? d.type : d.key])
+            return selectedValues.includes(this.#categoryLookup[this.#grouped ? d[this.#categoryKey] : d.key])
           })
 
         // console.log('rects', rects)
 
-        let barGroups = bars.selectAll('g');
+        let barGroups = bars.selectAll('g.bar-group');
         let legendGroups = this.#legendGroup.selectAll('.legend-group');
 
 
@@ -5746,7 +6976,8 @@ export class BarGraph {
 
         //check if any of the outlined groups contain the target. focus it if it is
         if (jointGroups.includes(e.target) || legendClicked) {
-          legendGroups.attr('tabindex', 0)
+          if (this.#displayLegend)
+            legendGroups.attr('tabindex', 0)
           //check which specific group it belongs to and set the indexing accordingly
           if (rectArr.includes(e.target)) {
             bars.selectAll('rect').attr('tabindex', -1)
@@ -5770,7 +7001,7 @@ export class BarGraph {
       })
       .on('focusout', function(e) {
         // console.log('focusout', e)
-        let barGroups = bars.selectAll('g');
+        let barGroups = bars.selectAll('g.bar-group');
         let rects = bars.selectAll('rect');
         let legendGroups = that.#legendGroup.selectAll('.legend-group');
 
@@ -5783,6 +7014,38 @@ export class BarGraph {
           rects.attr('tabindex', -1)
           barGroups.attr('tabindex', -1)
           legendGroups.attr('tabindex', -1)
+        }
+      })
+  }
+  #setHtmlTabbing() {
+    let that = this;
+    this.#htmlLegend
+      .on('keydown', (e) => {
+        const isContainer = e.target.id == this.#htmlLegend.attr('id')
+        let li = this.#htmlLegend.selectAll('li')
+        if (e.key == 'Enter') {
+          if (isContainer) {
+
+            li
+              .attr('tabindex', 0)
+
+            li.node().focus();
+          }
+          else {
+            d3.select(e.target).dispatch('click')
+          }
+        }
+        else if (e.key == "Escape") {
+          li.attr('tabindex', -1)
+          this.#htmlLegend.node().focus();
+        }
+      })
+      .on('focusout', function(e) {
+        let li = that.#htmlLegend.selectAll('li')
+
+        if (![...li].includes(e.relatedTarget)) {
+          li
+            .attr('tabindex', -1)
         }
       })
   }
@@ -5834,10 +7097,18 @@ export class BarGraph {
 
     let orientations = ['tr', 'br', 'bl', 'tl']
 
+    const getToolTipPos = (pageX, pageY, tooltipWidth) => {
+      const tooCloseToRight = (pageX + 100 + tooltipWidth) > window.innerWidth
+      const leftPos = tooCloseToRight ? (pageX - 10 - tooltipWidth) : (pageX + 10)
+      return {
+        left: `${leftPos}px`,
+        top: `${pageY - 10}px`
+      }
+    }
+
     // Create event handlers
-    let onEnter = (e, d) => {
-      // console.log(d)
-      if (!Object.keys(d).includes('data')) d.data = d;
+    let onEnter = (e, d, i) => {
+      // if (!Object.keys(d).includes('data')) d.data = d;
 
       const selectedCategories = this.#findSelectedValues();
       const subSeries = selectedCategories.map(el => categoryReverseLookup[el])
@@ -5846,25 +7117,37 @@ export class BarGraph {
 
       // Get series
       let html = '';
-      // console.log(cSeriesLast)
-      // html += `<span>${cSeriesLast}: ${d.data[cSeriesLast]}</span><br/>`;
-      // let key = this.#grouped ? d.key : d.key;
       let key = d[this.#categoryKey] ?? d.key;
+      let keyString = "";
+      if (key) {
+        keyString = `${key}${this.#isFrench ? " : " : ": "}`;
+      }
 
-      if (this.#tooltipFunction) {
-        html = this.#tooltipFunction(d, colourScale(key))
+      let myColour;
+
+      if (this.#categories.length >= 1 && this.#categoryKey) {
+        myColour = colourScale(key);
       }
       else {
+        if (this.#noCategoryColourScale) {
+          myColour = this.#noCategoryColourScale(this.#grouped ? d[this.#cSeries[this.#cSeries.length - 1]] : d[0].data[this.#cSeries[this.#cSeries.length - 1]])
+        }
+        else if (this.#colourSeries.length == 1) {
+          myColour = this.#colourSeries[0]
+        }
+        else {
+          myColour = this.#colourSeries[this.#cScales[this.#cScales.length - 1].domain().indexOf(d[this.#cSeries[this.#cSeries.length - 1]])];
+        }
+      }
 
-        let spanAttr = `style="border-left:5px solid ${colourScale(key)}; padding-left:3px"`
-
-        // let value = d.data[key];
-        let value = this.#grouped ? this.#getLabel(d, proportional) : this.#getLabel(d[0], proportional);
-        // let value = d[this.#nKey]
-        // if (!this.#grouped) {
-        //   value = this.#round(parseFloat(d[0][1] - d[0][0])) + (this.#proportional ? '%' : '');
-        // }
-        html += `<div ${spanAttr}>${value} </div>`;
+      if (this.#tooltipFunction) {
+        
+        html = this.#tooltipFunction(d, myColour)
+      }
+      else {
+        let spanAttr = `style="border-left:5px solid ${myColour}; padding-left:3px"`
+        let value = this.#grouped ? this.#getLabel(d[this.#nKey], d, proportional) : this.#getLabel(d[0][1] - d[0][0], d, proportional);
+        html += `<div ${spanAttr}>${keyString}${value} </div>`;
       }
 
       tooltip
@@ -5881,42 +7164,19 @@ export class BarGraph {
     }
 
     function onMove(e, d) {
-      // let tooltipRect = tooltip.node().getBoundingClientRect();
-      // let tooltipOrientation = tooltip.attr('data-orientation');
-      // let multiplierX = tooltipOrientation == orientations[0] || tooltipOrientation == orientations[1] ? 1 : 2
-      let gap = 25;
-      // let escapesXBounds = false;
-      // if (tooltipRect.x + (tooltipRect.width)*multiplierX > window.innerWidth){
-      //   escapesXBounds = true;
-      // }
-
-
-
-      let xPos = e.clientX;
-      let yPos = e.clientY;
-
-      // if (escapesXBounds){
-      //   gap = -gap
-      //   xPos = xPos - tooltipRect.width
-      //   tooltip
-      //     .attr('data-orientation', orientations[2])
-      // } else {
-      //   tooltip
-      //     .attr('data-orientation', orientations[1])
-      // }
+      const tooltipEl = tooltip.node()
+      const tooltipWidth = tooltipEl.getBoundingClientRect().width;
+      const { left, top } = getToolTipPos(e.clientX, e.clientY, tooltipWidth)
 
       tooltip
-        .style("transform", `translateX(${gap}px)`)
-        .style("left", `${xPos}px`)
-        .style("top", `${yPos}px`)
+        .style("left", left)
+        .style("top", top)
     }
 
 
     return [onEnter, onLeave, onMove];
   }
   #addTable() {
-    let data = this.#data;
-    // console.log('tableData', this.#data)
     /*
       Adds a table to the #table property. Contains the standard classes typically used on infobase products.
       
@@ -5939,44 +7199,49 @@ export class BarGraph {
 
 
     tableDetails.append("summary").text(this.#tableSummary)
-    
+
     // visual caption
     if (this.#tableCaption && this.#captionAbove)
-        tableDetails.append('p')
-            .attr('aria-hidden', true)
-            .attr('class', 'caption')
-            .text(this.#tableCaption)
-    
+      tableDetails.append('p')
+      .attr('aria-hidden', true)
+      .attr('class', 'caption')
+      .text(this.#tableCaption)
+
     const tableContainer = tableDetails.append("div").attr("class", "table-responsive")
     const table = tableContainer.append("table")
       // .attr('id', tableID)
       .attr("class", "wb-table table table-bordered table-striped table-hover")
 
-    if (this.#tableCaption){
+    if (this.#tableCaption) {
       let caption = table.append('caption')
         .text(this.#tableCaption)
-        
+
       caption.classed('wb-inv', this.#captionAbove)
     }
-      
+
     const tr = table.append('thead').append('tr').attr('class', 'bg-primary')
-    // let tableArr = this.#data.columns;
-    let tableArr = [...this.#cSeries]
-    if (this.#categoryKey) {
-      tableArr.push(this.#categoryKey)
+
+    let tableArr;
+    if (this.#tableColumns) {
+      tableArr = this.#tableColumns;
     }
-    tableArr.push(this.#nKey)
-    if (this.#displayUncertainties) {
-      tableArr.push(this.#upperUncertainty)
-      tableArr.push(this.#lowerUncertainty)
+    else {
+      tableArr = [...this.#cSeries]
+      if (this.#categoryKey) {
+        tableArr.push(this.#categoryKey)
+      }
+      tableArr.push(this.#nKey)
+      if (this.#displayUncertainties) {
+        tableArr.push(this.#upperUncertainty)
+        tableArr.push(this.#lowerUncertainty)
+      }
     }
-    // tableArr.push(this.#cKey)
-    // tableArr = tableArr.concat(this.#categories)
+
 
     tableArr.map(el => {
       tr.append('th')
         // .style("vertical-align", "top").attr('scope', 'col')
-        .text(() => {
+        .html(() => {
           return this.#tableHeaderFunction ? this.#tableHeaderFunction(el) : el
         })
     })
@@ -5985,39 +7250,44 @@ export class BarGraph {
 
     let language = d3.select('html').attr('lang');
 
-    this.#data.map(row => {
+    (this.#tableDataOverwrite ? this.#tableDataOverwrite : this.#data).map(row => {
       let tr = tbody.append("tr")
+        .datum(row)
 
       tableArr.map(el => {
-        tr.append('td')
+        let td = tr.append('td')
+        td
           .attr('data-sort', () => {
             let text = row[el]
+            // console.log(text, row, el, td)
+            if (this.#tableDataSortFunction) {
+              return this.#tableDataSortFunction(text, row, el, td)
+            }
             let number = parseFloat(text)
             if (!isNaN(number)) {
               return number
             }
           })
-          .html(() => { //security would be better as .text, but want to be able to insert html
+        td
+          .html(() => {
             let text = row[el]
             if (this.#tableCellFunction) {
-              text = this.#tableCellFunction(text, row, el)
+              text = this.#tableCellFunction(text, row, el, td)
             }
-
-            if (!isNaN(text)) {
+            else if (!isNaN(text) && el === this.#nKey) {
               let value = parseFloat(text)
               if (!isNaN(this.#decimalPlaces)) {
                 value = this.#round(value)
-                if (this.#decimalType == "fixed" && this.#decimalPlaces) {
-                  value = value.toFixed(this.#decimalPlaces)
-
+                if (this.#decimalType == "fixed" && !isNaN(this.#decimalPlaces)) {
+                  value = d3.format(`,.${this.#decimalPlaces}f`)(value)
                 }
-                // console.log(value, this.#decimalPlaces)
+                else {
+                  value = d3.format(',')(value);
+                }
               }
-
               return language == 'fr' ? (value + "").replace('.', ',') : value;
               // return value
             }
-
             return text
           })
       })
@@ -6025,40 +7295,53 @@ export class BarGraph {
     // console.log("---------", table)
     // $('#' + tableID).DataTable();
 
-
-    if (language == 'en') {
-      $(table.node()).DataTable();
+    let tableOrder;
+    if (this.#tableOrder) {
+      tableOrder = this.#tableOrder;
     }
     else {
-      $(table.node()).DataTable({
-        "language": {
-          "sProcessing": "Traitement en cours...",
-          "sSearch": "Rechercher&nbsp;:",
-          "sLengthMenu": "Afficher _MENU_ &eacute;l&eacute;ments",
-          "sInfo": "Affichage de l'&eacute;lement _START_ &agrave; _END_ sur _TOTAL_ &eacute;l&eacute;ments",
-          "sInfoEmpty": "Affichage de l'&eacute;lement 0 &agrave; 0 sur 0 &eacute;l&eacute;ments",
-          "sInfoFiltered": "(filtr&eacute; de _MAX_ &eacute;l&eacute;ments au total)",
-          "sInfoPostFix": "",
-          "sLoadingRecords": "Chargement en cours...",
-          "sZeroRecords": "Aucun &eacute;l&eacute;ment &agrave; afficher",
-          "sEmptyTable": "Aucune donn&eacute;e disponible dans le tableau",
-          "oPaginate": {
-            "sFirst": "Premier",
-            "sPrevious": "Pr&eacute;c&eacute;dent",
-            "sNext": "Suivant",
-            "sLast": "Dernier"
+      tableOrder = [0, 'asc'];
+      // tableArr.map((el, i) => {tableOrder.push([i, 'asc'])})
+    }
+
+    if (this.#isDataTable) {
+      if (language == 'en') {
+        $(table.node()).DataTable({
+          "order": tableOrder
+        });
+      }
+      else {
+        $(table.node()).DataTable({
+          "order": tableOrder,
+          "language": {
+            "sProcessing": "Traitement en cours...",
+            "sSearch": "Rechercher&nbsp;:",
+            "sLengthMenu": "Afficher _MENU_ &eacute;l&eacute;ments",
+            "sInfo": "Affichage de l'&eacute;lement _START_ &agrave; _END_ sur _TOTAL_ &eacute;l&eacute;ments",
+            "sInfoEmpty": "Affichage de l'&eacute;lement 0 &agrave; 0 sur 0 &eacute;l&eacute;ments",
+            "sInfoFiltered": "(filtr&eacute; de _MAX_ &eacute;l&eacute;ments au total)",
+            "sInfoPostFix": "",
+            "sLoadingRecords": "Chargement en cours...",
+            "sZeroRecords": "Aucun &eacute;l&eacute;ment &agrave; afficher",
+            "sEmptyTable": "Aucune donn&eacute;e disponible dans le tableau",
+            "oPaginate": {
+              "sFirst": "Premier",
+              "sPrevious": "Pr&eacute;c&eacute;dent",
+              "sNext": "Suivant",
+              "sLast": "Dernier"
+            },
+            "oAria": {
+              "sSortAscending": ": activer pour trier la colonne par ordre croissant",
+              "sSortDescending": ": activer pour trier la colonne par ordre d&eacute;croissant"
+            }
           },
-          "oAria": {
-            "sSortAscending": ": activer pour trier la colonne par ordre croissant",
-            "sSortDescending": ": activer pour trier la colonne par ordre d&eacute;croissant"
-          }
-        },
-      });
-      table.on('click', 'th', function() {
-        let tableID = table.attr('id');
-        $("#" + table.attr('id') + " th").addClass("sorting")
-        //$(this).removeClass("sorting")
-      });
+        });
+        table.on('click', 'th', function() {
+          let tableID = table.attr('id');
+          $("#" + table.attr('id') + " th").addClass("sorting")
+          //$(this).removeClass("sorting")
+        });
+      }
     }
 
     // $('#' + tableID).trigger("wb-init.wb-tables")
@@ -6082,6 +7365,40 @@ export class BarGraph {
 
     // computes min max across stack data
     if (!this.#grouped) {
+      // console.log('groupData', this.#groupData)
+      // console.log('stackData', this.#stackData)
+
+
+      //TODO: NEED TO CHECK WHICH GROUPS ARE SELECTED AS WELL
+      //arr to store sums
+      let sumPerStack = [];
+      let getSums = (d, depth) => {
+        //if we're at the end of the rollup, get sum
+        if (depth <= 1) {
+          //make array to store numbers to sum
+          let arrToSum = []
+          d[1].map(el => {
+            let num = el[this.#nKey];
+            //if the value is a number and is selected, add it to the sum array
+            if (!isNaN(num) && selectedKeys.includes(el[this.#categoryKey])) {
+              arrToSum.push(Number(el[this.#nKey]))
+            }
+          })
+          //sum it
+          let sum = arrToSum.reduce((partialSum, a) => partialSum + a, 0)
+          //add it to array of sums
+          sumPerStack.push(sum)
+        }
+        //else go one layer further for each piece of data
+        else {
+          d[1].map(newD => {
+            getSums(newD, depth - 1)
+          })
+        }
+      }
+      this.#groupData.map(d => {
+        getSums(d, this.#cSeries.length)
+      })
 
       //find/sum local (one bar) min/max, compare against global (all bars) min/max. replace as logical
       // this.#stackData.map((el, i) => {
@@ -6109,49 +7426,56 @@ export class BarGraph {
       //   }
       // })
 
-      let cmp = function(a, b) {
-        if (a > b) return +1;
-        if (a < b) return -1;
-        return 0;
-      }
-      let sortedData = [...this.#data].sort((a, b) => {
-        let compareArr = []
-        this.#cSeries.map(c => {
-          compareArr.push(cmp(a[c], b[c]))
-        })
-        let result;
-        compareArr.map(el => {
-          if (!result) {
-            result = el
-          }
-          else {
-            result = result || el;
-          }
-        })
-        // console.log(result, compareArr[0] || compareArr[1])
-        return result;
-      })
 
-      let sumPerStack = []
-      // let lastCKey = this.#cSeries[this.#cSeries.length -1]
-      // console.log(this.#data.sort((a,b) => a[lastCKey] - b[lastCKey]))
-      // console.log(this.#stackData)
-      sortedData.map((el, i) => {
 
-        if (selectedKeys.includes(el[this.#categoryKey])) {
-          let index = parseInt(i / this.#categories.length)
-          // console.log(index, el[this.#nKey])
-          if (!sumPerStack[index]) {
-            sumPerStack[index] = 0.0;
-          }
-          let value = isNaN(el[this.#nKey]) ? 0 : parseFloat(el[this.#nKey])
-          sumPerStack[index] = +parseFloat(sumPerStack[index] + value).toFixed(10)
 
-          // max = max ? (currMax > max ? currMax : max) : currMax
+      // let cmp = function(a, b) {
+      //   if (a > b) return +1;
+      //   if (a < b) return -1;
+      //   return 0;
+      // }
+      // let sortedData = structuredClone(this.#data).sort((a, b) => {
+      //   let compareArr = []
+      //   this.#cSeries.map(c => {
+      //     compareArr.push(cmp(a[c], b[c]))
+      //   })
+      //   let result;
+      //   compareArr.map(el => {
+      //     if (!result) {
+      //       result = el
+      //     }
+      //     else {
+      //       result = result || el;
+      //     }
+      //   })
+      //   // console.log(result, compareArr[0] || compareArr[1])
+      //   return result;
+      // })
 
-          // min = min ? (curr < min ? curr : min) : curr
-        }
-      })
+      // // console.log('sortedData', sortedData)
+
+
+      // // let lastCKey = this.#cSeries[this.#cSeries.length -1]
+      // // console.log(this.#data.sort((a,b) => a[lastCKey] - b[lastCKey]))
+      // // console.log('stackData', this.#stackData)
+
+      // sortedData.map((el, i) => {
+
+      //   if (selectedKeys.includes(el[this.#categoryKey])) {
+      //     let index = parseInt(i / this.#categories.length)
+      //     // console.log(index, el[this.#nKey])
+      //     if (!sumPerStack[index]) {
+      //       sumPerStack[index] = 0.0;
+      //     }
+      //     let value = isNaN(el[this.#nKey]) ? 0 : Number(el[this.#nKey])
+      //     sumPerStack[index] = Number(sumPerStack[index] + value)
+
+      //     // max = max ? (currMax > max ? currMax : max) : currMax
+
+      //     // min = min ? (curr < min ? curr : min) : curr
+      //   }
+      // })
+
       // console.log(sumPerStack)
       min = d3.min(sumPerStack)
       max = d3.max(sumPerStack)
@@ -6175,13 +7499,12 @@ export class BarGraph {
 
     return [min, max];
   }
-  #wrap(text, width) {
-    let that = this;
+  #wrap(text, width, that) {
     let splitRegex = /\s+/;
 
     text.each(function() {
       var text = d3.select(this),
-        words = text.text().split(splitRegex).reverse(),
+        words = text.text().trim().split(splitRegex).reverse(),
         word,
         line = [],
         lineNumber = 0,
@@ -6200,16 +7523,15 @@ export class BarGraph {
       while ((word = words.pop())) {
         line.push(word)
         let lineJoin = line.join(" ")
-        tspan.text(lineJoin) // make array a sentence based on last split. If only one word in line array, then stays one word
+        tspan.html(lineJoin) // make array a sentence based on last split. If only one word in line array, then stays one word
 
         //if sentence is now too big for width, you've added too many words / word itself is too large. Modify to be under the width then render the tspan
         if (tspan.node().getComputedTextLength() > width) {
-
           //means the word alone is too long, so modify the font size until it fits. remove / modify this section if we don't want text shrinking
           if (line.length <= 1) {
             let fontSize = parseFloat(window.getComputedStyle(tspan.node(), null)["fontSize"])
             //go down a font-size until it fits
-            while (tspan.node().getComputedTextLength() > width && fontSize > 0) {
+            while (tspan.node().getComputedTextLength() > width && fontSize > that.#fitTickText_min) {
               fontSize = parseFloat(window.getComputedStyle(tspan.node(), null)["fontSize"]);
               tspan.attr('font-size', `${fontSize - 1}px`)
             }
@@ -6220,7 +7542,7 @@ export class BarGraph {
           else {
             words.push(line.pop());
             lineJoin = line.join(" ")
-            tspan.text(lineJoin);
+            tspan.html(lineJoin);
           }
           //make the next tspan if there are still words left and reset whats in a line
           if (words.length != 0) {
@@ -6238,7 +7560,7 @@ export class BarGraph {
         //if there are no more words to loop through, then render the last joined words
         if (words.length == 0) {
           tspan
-            .text(lineJoin);
+            .html(lineJoin);
         }
       }
     });
@@ -6254,7 +7576,7 @@ export class BarGraph {
       let fontSize = parseFloat(window.getComputedStyle(tspans.node(), null)["fontSize"]);
       // console.log(text.text())
       // console.log(size, constraint)
-      while (size > constraint) {
+      while (size > constraint && fontSize > that.#fitTickText_min) {
 
         fontSize = parseFloat(window.getComputedStyle(tspans.node(), null)["fontSize"]) - 1;
         tspans.attr('font-size', `${fontSize}px`)

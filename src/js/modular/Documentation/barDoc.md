@@ -1,257 +1,170 @@
-## BarGraph Class
+# BarGraph
 
-The aim of this class is to quickly create 
-reusable bar graphs. Your job is to just send 
-in the right data and style the graph with built in parameters or custom CSS.
+Use `BarGraph` for horizontal or vertical comparisons, with single, grouped, stacked or proportional stacked bars and one or more levels of categorical axes. It uses global D3 v7. See [shared setup](./currentState.md#set-up-a-figure) for styles, language and optional table dependencies.
 
-### Quickstart
+## Quickstart
 
-First, create an `index.html` file and `main.js` 
-file. For this example, they are made in the same directory. 
-- For the HTML file, ensure 
-  you have a div whose only child is an SVG element.
-- Also **ensure that you load the `d3.js` library 
-  and `main.js` as a module** (in that order).
-- Example:
+```html
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Bar graph example</title>
+<link rel="stylesheet" href="/src/css/modular/main.css">
+<figure id="figure1">
+  <figcaption>Results by region</figcaption>
+  <div id="fig1-wrapper"><svg id="fig1-container"></svg></div>
+</figure>
+<script src="/src/js/d3.v7.min.js"></script>
+<script>
+(async () => {
+  try {
+    const { BarGraph } = await import('/src/js/modular/Updating/bar_v1.1.js');
+    setupGraph(BarGraph);
+  } catch (error) {
+    console.error('Could not initialize the bar graph', error);
+  }
+})();
 
-```
-(index.html)
---------------------
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <title>Bar chart</title>
-    <link href="./css/dummy.css" rel="stylesheet" type="text/css">
-</head>
-<body>
-<body>
-  <div id='wrapper1'>
-    <svg id='bar1'></svg>
-  </div>
-</body>
-
-<script src="https://d3js.org/d3.v7.min.js"></script>
-<script src='./main.js' type='module'></script>
-
+function setupGraph(BarGraph) {
+  const rows = [{ region: 'North', value: 12 }, { region: 'South', value: 0 }];
+  new BarGraph()
+    .wrapper(d3.select('#fig1-wrapper'))
+    .container(d3.select('#fig1-container'))
+    .data(rows).cSeries(['region']).nKey('value')
+    .grouped(true).vertical(true).colourSeries(['#4e79a7'])
+    .init().render();
+}
+</script>
 </html>
 ```
 
-Next, import `BarGraph` from `bar.js` in `main.js`. 
-Can use this code as an example in `main.js` to 
-set the basics for the graph.
+## Data requirements
 
-```
-(main.js)
----------------------
-import { BarGraph } from "/src/js/modular/bar.js";
+Supply long-form rows with at least two fields per row. Each row maps one measurement to a combination of the `cSeries` fields and, optionally, a `categoryKey`. Put the outer grouping field first in `cSeries`. For a stack, supply one row per combination of the axis fields and series. The stack writes repeated series values into the same property, so aggregate duplicates before setting data. Include explicit zeroes for known zero components in proportional stacks. A missing component can make the proportional denominator invalid, while a complete stack with a zero total receives zero proportions.
 
-// Init
-const Bar = new BarGraph();
-Bar
-  .wrapper(d3.select('div#wrapper1'))
-  .container(d3.select('svg#bar1'))
-  .table(d3.select('div#wrapper1'))
+Use finite numeric measurements. Numeric strings are coerced in several geometry paths, and empty strings and null can be treated as zero. Nonnumeric values can produce zero-length marks or non-finite stack values, depending on mode. There is no universal suppression token. For suppressed estimates, preserve the display token separately and decide what to include in the plotted rows and table. The no-data message is handled on the update path for an empty array. Start with valid rows, and handle malformed input before calling the chart.
 
-// Set titles
-Bar
-  .graphTitle('Graph title')
-  .nAxisTitle('nAxis')
-  .cAxisTitle('cAxis')
-```
+## Configuration reference
 
-Now, add some more code to `main.js` to 
-load the data you want and display the bar graph.
-Note: the **nSeries variables must be numbers**.
+### Data, layout and scales
 
-**Example data format**
-```
-country,val1,val2,val3,val4,val5,val6
-Schleswig-Holstein2,1,3,7,7.12345,2,10
-Schleswig-Holstein,7,8,10,7,2,10
-Nigeria,4,9,5,7,2,10
-Ireland,10,5,2,7,2,15
-United States of America,7,2,10,7,2,10
-```
+| Option | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `wrapper` | D3 selection | Yes | Unset | Figure wrapper. |
+| `container` | D3 SVG selection | No | Appended SVG | SVG target. When omitted the SVG ID is derived from the wrapper ID. |
+| `data` | Object array | Yes | Unset | Long-form rows. |
+| `cSeries` | Nonempty string array | Yes | Unset | Categorical fields in outer-to-inner order. |
+| `nKey` | Nonempty string | Yes | Unset | Measurement field. |
+| `categoryKey` | Nonempty string | For multiple series | Unset | Series field within each axis group. |
+| `categorySort` | `(categories) => categories` | No | First occurrence | Reorders the derived series array before scales and legends are built. |
+| `vertical`, `grouped` | Boolean | No | `false` | Switch to vertical bars or draw side by side. With `grouped(false)` the module stacks the series. |
+| `proportional` | Boolean | No | `false` | Normalize a stack to 0–100. Applies to stacked bars. |
+| `log` | Boolean | No | `false` | Use a log scale for grouped bars with a domain starting at 1. Use positive values. |
+| `width`, `height` | Nonnegative number | No | `720`, `480` | SVG viewBox dimensions. |
+| `margins` | `[top, right, bottom, left]` | No | `[60, 60, 100, 100]` | Plot margins. Getter returns `{t,r,b,l}`. |
+| `defaultPadding`, `subPadding` | Number | No | `0.25`, inherits default | D3 band padding for categorical levels and for bars within a group. |
+| `cPaddingSeries` | Number array | No | Unset | Per-level categorical padding, in `cSeries` order. Supply a value for every level when overriding. |
+| `minBarSize` | Nonnegative number | No | `0.1` | Minimum size used by bar geometry. |
+| `fixedMaxValue`, `maxPadding` | Number | No | Unset, `0` | Truthy fixed maximum overrides the calculated maximum. Padding increases the calculated maximum by a fraction of itself. Proportional stacks use 100 and `nAxisNice` can extend the resulting domain. |
+| `nAxisNice`, `gridlines`, `wholeNumberTicks` | Boolean | No | `false` | Nice the numeric domain, draw gridlines from numeric ticks, or limit ticks to whole numbers. |
 
+### Axes, labels and series styling
 
-You can process your data with a callback
-function as an argument to `d3.csv()` to achieve 
-this.
+| Option | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `graphTitle`, `cAxisTitle`, `nAxisTitle` | String | No | Unset | SVG chart and axis titles. Use a figure caption for the chart title in new examples. |
+| `cAxisTitleSpacing`, `nAxisTitleSpacing` | Number | No | `50`, `60` | Axis title offsets. |
+| `cAxisInitialHeight`, `cAxisDrop` | Number | No | `0` | Space for the first and subsequent categorical axis levels. |
+| `cAxisTickSkip`, `nAxisTickNumber` | Number | No | `0`, D3 default | A positive categorical skip keeps every nth tick starting at index 0. The numeric count is a D3 tick hint. |
+| `cTickSizeInner`, `cTickSizeOuter`, `nTickSizeInner`, `nTickSizeOuter` | Number | No | D3 defaults | Override tick lengths. A numeric inner size overrides the gridline length. |
+| `cTickFormat`, `nTickFormat` | D3 tick formatter | No | D3 defaults | Format axis ticks. Numeric formatter takes precedence over percent tick formatting. |
+| `fitTickText`, `fitTickText_min` | Boolean, number | No | `false`, `0` | Fit categorical tick text, with a configurable minimum size. |
+| `splitPattern` | RegExp | No | `/(\s+)/` | Split text for wrapping. |
+| `percent`, `decimalPlaces` | Boolean, nonnegative number | No | `false`, `0` | Append a percent sign where applicable and round default bar values. `percent(true)` leaves input magnitudes unchanged. |
+| `barLabels`, `alwaysDisplayBarLabels`, `displayStackedSums` | Boolean | No | `false` | Draw value labels, bypass fit checks for labels, or draw stack totals. |
+| `labelSize`, `labelPosition` | Number, string | No | Unset | Override font size and placement. Positions are `top`, `middle`, `bottom` and `top-inside`. |
+| `labelFormat` | `(value, datum) => string` | No | Built-in rounding and suffix | Customize displayed values. Grouped marks use row data. Stack marks use a derived D3 stack datum. |
+| `displayLabelFunction` | `(label, fits) => boolean` | No | Built-in fit test | Decide whether a bar label is shown. |
+| `colourSeries` | Nonempty CSS colour array | No | [24-colour palette](currentState.md#default-bar-and-line-palette) | Colours by series, or by innermost axis category when no series key is mapped. With no series key, a single colour applies to all axis categories. |
+| `noCategoryColourScale` | `(category) => colour` | No | Unset | Override the colour lookup when no series key is mapped. |
+| `rectFillFunction` | `(datum, colour) => CSS fill` | No | Unset | Override calculated bar fill. Check the bound datum shape for the configured layout. |
+| `textures`, `textureTypeSeries` | Boolean, nonempty string array | With textures | Off, unset | Load `/src/js/textures.js`, enable textures, and give a pattern sequence by series. Choices are `solid`, `grid`, `dots` and `diagonal`. Use a fresh host for structural pattern changes. |
 
-```
-(main.js)
----------------------
-// Load data
-d3.csv('./YOURDATAHERE.csv', yourNumberConvertFunc)
-  .then(d => {
-    // Select x and y-axis data
-    Bar.data(d);
-    //represents the "x" or independent variable. Column name in data
-    Bar.cSeries('yourIndepedentVarName'); //with example data, it would be 'country'
-    // Multiple series for stacked/grouped graph. Column names in data. Represents the "y" or dependent variables
-    Bar.nSeries(['dependentVar1', 'dependentVar2', 'dependentVar3']); //with example data, it would be 'val1' through 'val6'
-    
-    // Initiliase scales, axes, generators, etc. Init and render are seperate calls incase an override of initialized variables is desired before render.
-    Bar.init();
-    
-    // Generate Bars
-    Bar.render();
-  });
-```
+### Uncertainty and reference marks
 
-You should now see a bar graph with minimal default styling.
-when you launch `index.html`. Note that **the styling is mostly left to you**.
+| Option | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `lowerUncertainty`, `upperUncertainty` | Nonempty column names | With uncertainty | Unset | Lower and upper endpoints in the same units as the estimate. Set both before enabling uncertainty. |
+| `displayUncertainties` | Boolean | No | `false` | Draw uncertainty whiskers on supported bar layouts. The grouped-bar example below uses numeric bounds. |
+| `uncertaintyWidth` | Nonnegative number or 0?100% string | No | `8` | Whisker cap width in SVG units or as a fraction of the bar width. Initialization converts a percentage such as `'50%'` to a number in place. |
+| `lod` | Nonempty column name | No | Unset | Optional limit-of-detection mark on grouped bars, when the measurement and limit are numeric. |
+| `averageLines` | Number array | No | Unset | Draw reference lines at the supplied numeric values. The caller computes the statistics. |
+| `averageLinesColours`, `averageLinesType`, `averageLinesLegendText` | Arrays | No | `['black','red','orange']`, `['solid','dashed','dashed']`, unset | Style and label reference lines by index. Line types include `solid`, `dashed` and `dotted`. Labels fall back to the reference values. |
 
-A common use case is for graphs is to update display. To do so, simply change any desired parameters, and call updateGraph().
-**Note: Cannot currently remove interactivity or labels after initial render through an update.** `Attempting to do so will break`
-Example:
+### Legends, interaction and accessible output
 
-```
-(main.js)
----------------------
-Bar
-  .data(newData)
-  .cSeries('region')
-  .nSeries(['cars', 'houses', "two words"])
-  .graphTitle('Region stats')
-  .nAxisTitle('Stats')
-  .cAxisTitle('Region')
-  .log(true)
-  .proportional(true)
-  .grouped(true)
-  .colourSeries(['blue', 'red', 'yellow', 'purple', 'pink'])
-  .updateGraph();
-```
+| Option | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `displayLegend`, `htmlLegend` | Boolean, D3 list selection | No | `false`, unset | SVG legend visibility and a separate HTML legend host. Supply a series key for category legends. |
+| `htmlLegendHideSingle`, `hideLegendText`, `legendReverse` | Boolean | No | `false` | Hide a one-item HTML legend, suppress SVG legend text, or reverse legend presentation. |
+| `legendOrientation`, `legendPosition` | `'v'` or `'h'`, `[x,y]` | No | `'v'`, calculated | Configure SVG legend layout and position. |
+| `legendRadius`, `legendTextOffset` | Number | No | `8`, `15` | SVG swatch radius and label offset. |
+| `legendCircleSpacing`, `legendSecondaryCircleSpacing`, `legendSpacingFromGraph` | Number | No | `28`, `28`, `20` | Primary spacing, wrapped-row spacing and plot offset. |
+| `legendItemWrapCounter`, `detectLegendSpacing` | Number, boolean | No | Unset, `false` | Configure SVG legend wrapping after a number of items, or enable measured spacing. |
+| `interactive`, `interactiveFixedAxis` | Boolean | No | `false` | Enable interactive features and retain the numeric axis domain during legend interactions. |
+| `legendInteractionType` | `'toggle'` or `'isolate'` | No | `'toggle'` | Hide/show a series or isolate one on the interactive legend. |
+| `legendHoverFade`, `barHoverFade` | Boolean | No | `false` | Fade other marks on legend or bar hover, respectively. |
+| `tooltips`, `tooltipFunction` | Boolean, `(datum, colour) => HTML` | No | `false`, built-in | Enable tooltips and optionally supply trusted markup. Grouped callbacks receive a row, and stacked tooltips receive the stack datum for the active segment. |
+| `callbackClick`, `callbackHover`, `callbackLegendClick`, `callbackLegendHover` | `(datum) => void` | No | Unset | Called by bar and legend handlers with `interactive(true)`. The datum comes from the corresponding rendered element. |
+| `figureAriaLabel`, `figureAriaDescription`, `noDataAvailable` | Strings | No | English or French defaults | Override SVG naming, keyboard instructions or the empty-update message. |
+| `addCustomGroup` | Boolean | No | `false` | Create an SVG overlay on initial render. Use the `customGroup()` selection for caller-supplied annotations. |
+| `transitionDuration` | Milliseconds | No | `1000` | Duration for transitions that consult this setting. |
 
-The following CSS selectors might be useful:
-- *Bars*: `svg#bar1>g.bars` contains a subgroup for each series of data
-  you have. For instance, it may contain `g.var0` and `g.var1`
-  (if you set those values in your ySeries array). Each of these subgroups 
-  will have `rect` elements whose fill you can change. 
-- *Titles*: `svg#bar1>g.titles` contains three text elements 
-  which represent the graph title (`text.graph-title`), 
-  y-axis title (`text.n-axis-title`), and x-axis title 
-  (`text.c-axis-title`).
-- *Axes*: `svg#bar1>g.axes>g.y text` - all the text in the 
-  y-axis. Similarly, `svg#bar1>g.axes>g.x text` selects 
-  all the text in the x-axis.
-- *Legend*: `svg#bar1>g.legend` contains a `circle` and `text` element
-  per output series that you have. Each will have a class based on 
-  the values you set in your ySeries array. Ex: You might have 
-  elements like `text.var0` and `circle.var1`.
-- *Tooltip*: `div#wrapper1>div.tooltip` is the tooltip element. You
-  will likely want to change its size, background colour, etc. 
+### Text description table
 
-For example, use the following CSS:
-```
-/* Graph background */
-svg {
-  border: 1px solid #ccc;
-  border-radius: 4px;
-}
+| Option | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `table`, `isDataTable` | D3 host selection, boolean | No | Unset, `true` | Generate a table and optionally enhance it with jQuery DataTables. |
+| `tableCaption`, `tableSummary`, `captionAbove` | String, string, boolean | No | Unset, localized summary, `false` | Table caption, disclosure label and caption position. |
+| `tableColumns`, `tableDataOverwrite` | String array, object array | No | Mapped fields, chart rows | Override the columns and rows. Defaults include uncertainty fields when enabled. |
+| `tableOrder` | DataTables order | No | `[0,'asc']` | Initial plugin sort. |
+| `tableHeaderFunction` | `(key) => HTML` | No | Column key | Format column headers. |
+| `tableCellFunction`, `tableDataSortFunction` | `(value, row, key, td) => result` | No | Built-in cell and sort formatting | Set displayed HTML or sort value. `td` is a D3 selection. `tableDataSort` is an alias of the sort callback setter. |
 
-/* Text sizing */
-svg#bar1 text.graph-title {
-  font-size: larger;
-}
-svg#bar1 g.axes text {
-  font-size: small;
-}
+## Lifecycle and advanced examples
 
-svg#bar1 text.c-axis-title, svg#bar1 text.n-axis-title {
-  font-size: large;
-}
-svg#bar1 .axes .c text{
-  transform: rotate(30deg);
-  text-anchor: start;
-}
+`init()` builds scales and axes from the current input. `render()` draws the initial chart, `update()` refreshes rendered marks and `magic()` initializes then dispatches to either method based on render state. All return the chart. `clear()` removes SVG children and the wrapper's first tooltip. It leaves render state and external legend and table hosts in place.
 
-svg#bar1 g.legend text {
-  font-size: small;
-  /*text-transform: capitalize;*/
-}
-svg#bar1 g.bars text{
-  font-size: small;
-}
+`hasRendered()` reports whether the initial draw ran. Read it after `init()` when configuring scales explicitly before choosing `render()` or `update()`. Use `nScale()` and `cScales()` after initialization to access the D3 numeric scale and categorical band scales. Set a numeric domain after `init()` when you need an exact override. For a dual-axis overlay, first render a vertical bar chart, initialize the line with matching dimensions and categorical values, and then use `line.cScale(bar.cScales()[0])` before rendering the line. Match line points to band centres and remove the duplicate categorical axis. See the [line overlay example](lineDoc.md#overlay-a-line-on-bars).
 
-svg .n .tick:not(:nth-of-type(1)) line{
-  stroke: lightgray;
-}
+### Grouped bars with uncertainty and filters
 
-/* table */
-table th {
-  text-transform: capitalize;
-  scope: col;
-  vertical-align: top;
-}
+Use this in place of the quickstart's `setupGraph` function. The sample uses style and update patterns from [Indigenous Tobacco Surveillance](../../tobacco-surveillance-indigenous/main.js). Pass the selected region to `showRegion` from the product filter change handler.
 
-table caption {
-  text-align: left;
-}
+```js
+function setupGraph(BarGraph) {
+  const rows = [
+    { region: 'North', group: 'A', value: 12, low: 10, high: 14 },
+    { region: 'North', group: 'B', value: 16, low: 13, high: 19 },
+    { region: 'South', group: 'A', value: 9, low: 7, high: 11 },
+    { region: 'South', group: 'B', value: 11, low: 8, high: 14 },
+  ];
+  const bar = new BarGraph()
+    .wrapper(d3.select('#fig1-wrapper')).container(d3.select('#fig1-container'))
+    .cSeries(['region']).nKey('value').categoryKey('group')
+    .grouped(true).vertical(true).fixedMaxValue(20)
+    .lowerUncertainty('low').upperUncertainty('high').displayUncertainties(true)
+    .uncertaintyWidth('50%').tooltips(true).barLabels(true).displayLegend(true);
 
-
-/* Tooltip styling */
-div.tooltip {
-  background-color: white;
-  color: black;
-  border: 1px solid black;
-  border-radius: 5px;
-  padding: 10px;
-  position: fixed;
-  max-width: 200px;
+  const showRegion = region => {
+    const visible = region ? rows.filter(row => row.region === region) : rows;
+    bar.uncertaintyWidth('50%').data(visible).magic();
+  };
+  showRegion();
+  return showRegion;
 }
 ```
 
-The format of the graph will change based on the selected graph type (grouped, stacked). As such, some selectors may change.
+## Limitations
 
-**A better way to change the legend and bar colours** would be to set the Bar.colourSeries to a new array of desired colours.
- - `Bar.colourSeries(['blue', 'red', 'yellow'])`
-This assigns the colours in order, such that `val0` is coloured `blue`, `val1` is coloured `red`, etc.
-
-There are many other common ways to customize the bar graph listed below. These boolean values control whether that functionality appears, but are defaulted to false:
- - *Vertical*: `Bar.vertical(true);`
- - *Grouped*: `Bar.grouped(true);`
- - *Bar labels*: `Bar.barLabels(true);`
- - *Tooltips*: `tooltips(true);`
-    - Requires the tooltip css to display properly
- - *Interactive*: `Bar.interactive(true);`
- - *Gridlines*: `Bar.gridlines(true);`
- - *Logarithmic scale*: `Bar.log(true);`
-    - Only affects grouped bar charts
- - *Proportional*: `Bar.proportional(true);`
-    - Only affects stacked bar charts
- - *Display legend*: `Bar.displayLegend(true);`
-
-Customize the spacing, size and bar padding:
- - *Height*: `Bar.height(480);`
- - *Width*: `Bar.width(720);`
-    - Width of the SVG will always be 100% of the container. The height and width attributes are the viewbox ratio of the SVG.
- - *Margins [Top, right, bottom, left]*: `Bar.margins([80,40,120,100]);`
- - *Padding between bar groups*: `Bar.padding(0.25);`
- - *Sub padding for grouped bar charts*: `Bar.subPadding(0.25);`
- - *c-Axis-title distance from axis*: `Bar.cAxisTitleSpacing(50);`
- - *n-Axis-title distance from axis*: `Bar.nAxisTitleSpacing(60);`
-
-Customize the legend:
- - *Radius*: `Bar.legendRadius(6);`
- - *Horizontal space between circle and text*: `Bar.legendTextOffset(15);`
- - *Vertical space between vertical circles*: `Bar.legendCircleSpacing(15);`
- - *Horizontal space between graph and legend*: `Bar.legendSpacingFromGraph(30);`
- 
-Customize formatting/misc.:
- - *How many decimals to round off to*: `Bar.decimalPlaces(1)`;
- - *Transition duration*: `Bar.transitionDuration(1000)`;
-
-Callbacks:
- - *Callback on click*: `Bar.callbackClick(yourCallback)`;
- - *Callback on hover*: `Bar.callbackHover(yourCallback)`;
-
-Accessibility:
- - *Aria figure label*: `Bar.figureAriaLabel("Bargraph")`;
- - *Aria figure description*: `Bar.figureAriaDescription('Your description. Default is generic how to use.');`
-
-Create/customize the table:
- - *Create table in div*: `Bar.table(d3.select('div#wrapper1'))`
- - *Caption*: `Bar.tableCaption('Example caption')`
- - *Summary*: `Bar.tableSummary('Example - Text description')`
+Keep the figure structure stable for in-place updates. For orientation or layout switches, removing feature layers, or complete cleanup, replace the chart host and create a fresh instance. `loadAnimation`, `specificTooltip` and `decimalType` retain setter values without controlling current rendering. `tooltipSeries` is read during tooltip setup, but the resulting list does not select fields in the active tooltip renderer. `fixedMinValue` is stored during scale setup, while the standard generated domains still start at 0 or 1. `barWidth` is recomputed during initialization from the applicable band scale.

@@ -1,3 +1,4 @@
+import { interpolatePath } from '/src/js/d3-interpolate-path-2.3.0/interpolatePath.js';
 /*
 Permission to use, copy, modify, and/or distribute this software for any
 purpose with or without fee is hereby granted, provided that the above
@@ -11,12 +12,15 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */
-
+// test comment
 export class LineGraph {
     #data;
+    #dataValid = true;
     #cKey;
     #nKey;
     #categoryKey;
+
+    #isFrench = d3.select('html').attr('lang') == "fr";
 
     #secondaryNDomain;
 
@@ -34,38 +38,71 @@ export class LineGraph {
     #axisGens;
     #lineGen;
 
+    #curve;
+
     #container;
     #wrapper;
+
+    //table related stuff
     #table;
     #tableCaption;
     #tableSummary = d3.select('html').attr('lang') == "fr" ? "Texte descriptif" : "Text description";
-    #figureAriaLabel = "Chart";
-    #figureAriaDescription = 'Chart description';
+    #tableOrder;
+    #tableColumns;
+
+    #figureAriaLabel = d3.select('html').attr('lang') == "fr" ? "Graphique linéaire" : "Line graph";
+    #figureAriaDescription = d3.select('html').attr('lang') == "fr" ? "Contient un graphique linéaire. Appuyez sur la touche « Retour » pour parcourir les groupes de lignes. Pour quitter le graphique, parcourez tous les groupes ou appuyez sur la touche « Échap »." : 'Contains a line graph. Press the "Return" key to tab through the line groups. To exit the graph, either tab through all the groups or press the "Escape" key.';
 
     #lineGroup;
     #pointGroup;
     #legendGroup;
     #axesGroup;
     #titleGroup;
+    #htmlLegend;
+
+    #noDataAvailable = d3.select('html').attr('lang') == "fr" ? "Aucune donnée disponible" : "No data available"
+
+    #hasRendered = false;
 
     #gridlines = false;
     #displayPoints = false;
+    #tooltips = false;
     #hideLines = false;
     #displayUncertainties = false;
+    #matchUncertaintyColours = false;
     #interactive = false;
     #hoverFade = false;
+    #fitTickText = false;
+    #captionAbove = false;
+    #reverseNAxis = false;
+    #isDataTable = true;
+
+    #displayLegend = true;
+    #htmlLegendHideSingle = false;
+
+    #minMaxPadding = 0;
+    #fixedMinValue;
+    #fixedMaxValue;
+
 
     #decimalPlaces = 1;
+    #decimalType = 'round'
+    #padding;
+    #axisPadding = 0;
 
     #upperUncertainty;
     #lowerUncertainty;
     #uncertaintyWidth = 8;
 
     #cAxisTickSkip = 0;
+    #nAxisTickNumber;
+    #nAxisNice = false;
 
     #width = 720;
     #height = 480;
     #margins = { l: 100, r: 60, t: 60, b: 100 };
+
+    #lineWidth = 4;
 
     #min;
     #max;
@@ -97,6 +134,7 @@ export class LineGraph {
     #legendOrientation = 'v';
     #legendLineLength = 50;
     #legendTextWrapWidth;
+    #legendInteractionType = 'toggle';
 
     #cAxisTitleSpacing = 50;
     #nAxisTitleSpacing = 60;
@@ -106,7 +144,17 @@ export class LineGraph {
 
     //formatters
     #tableHeaderFunction;
+    #tableCellFunction;
+    #tableRowFunction;
+    #tableDataSortFunction;
     #nTickFormat;
+    #cTickFormat;
+    #categorySort;
+    #tooltipFunction;
+    #pointFillFunction;
+
+    #defined;
+
 
     //#region =============== CHAINING METHODS (get/set) ================= //
     data(inputData) {
@@ -129,7 +177,7 @@ export class LineGraph {
             if (nonEmptyArray) {
                 for (let v of inputData) {
                     if ((typeof v != typeof {}) ||
-                        Object.keys(v).length <= 2) {
+                        Object.keys(v).length < 2) {
 
                         validElements = false;
                         break;
@@ -137,14 +185,31 @@ export class LineGraph {
                 }
             }
 
-            // Set field
+            this.#data = inputData;
             if (nonEmptyArray && validElements) {
-                this.#data = inputData;
-                return this;
+                this.#dataValid = true;
             }
             else {
-                console.error('Data must be an array of object(s) with 2+ fields');
+                this.#dataValid = false;
             }
+            return this;
+
+            // // Set field
+            // if (nonEmptyArray && validElements) {
+
+            // }
+            // else {
+            //     console.error('Data must be an array of object(s) with 2 or more fields');
+            // }
+        }
+    }
+    categories(inputKey) {
+        if (arguments.length === 0) {
+            return this.#categories;
+        }
+        else {
+            this.#categories = inputKey;
+            return this;
         }
     }
     cKey(inputKey) {
@@ -203,20 +268,27 @@ export class LineGraph {
           - A string representing a key that the data field has. 
           - This string should indicate the key (data header) for the dependent variable
         */
+        // if (arguments.length === 0) {
+        //   return this.#categoryKey;
+        // }
+        // else {
+
+        //   const validString = (typeof inputKey == typeof 'abc') && inputKey;
+
+        //   if (validString) {
+        //     this.#categoryKey = inputKey;
+        //     return this;
+        //   }
+        //   else {
+        //     console.error('categoryKey must be a non-empty string');
+        //   }
+        // }
         if (arguments.length === 0) {
             return this.#categoryKey;
         }
         else {
-
-            const validString = (typeof inputKey == typeof 'abc') && inputKey;
-
-            if (validString) {
-                this.#categoryKey = inputKey;
-                return this;
-            }
-            else {
-                console.error('categoryKey must be a non-empty string');
-            }
+            this.#categoryKey = inputKey;
+            return this;
         }
     }
     secondaryNDomain(inputKey) {
@@ -484,6 +556,24 @@ export class LineGraph {
             }
         }
     }
+    nAxisTickNumber(input) {
+        if (arguments.length === 0) {
+            return this.#nAxisTickNumber;
+        }
+        else {
+            this.#nAxisTickNumber = input;
+            return this;
+        }
+    }
+    nAxisNice(input) {
+        if (arguments.length === 0) {
+            return this.#nAxisNice;
+        }
+        else {
+            this.#nAxisNice = input;
+            return this;
+        }
+    }
     decimalPlaces(input) {
         /*
         Parameters 
@@ -507,6 +597,71 @@ export class LineGraph {
             }
         }
     }
+    decimalType(input) {
+        /*
+        Parameters 
+        ----------------
+        input (type: number)
+          - Number of decimal places.
+        */
+        let accepted = ['round', 'fixed']
+        if (arguments.length === 0) {
+            return this.#decimalType;
+        }
+        else {
+            const valid = (typeof input == typeof 'abc' && accepted.includes(input.toLowerCase()));
+
+            if (valid) {
+                this.#decimalType = input;
+                return this;
+            }
+            else {
+                console.error('decimalType must be either "round" or "fixed"');
+            }
+        }
+    }
+    padding(inputPadding) {
+        /*
+        Parameters 
+        ----------------
+        inputPadding (type: number)
+          - A number between 0 and 1 that represents a decimal percentage. 
+          - This should indicate what percent of a bar's width should 
+            be cut away for padding.
+        */
+        if (arguments.length === 0) {
+            return this.#padding;
+        }
+        else {
+            const validNum = (typeof inputPadding == typeof 5) &&
+                (inputPadding <= 1) && (inputPadding >= 0);
+
+            if (validNum) {
+                this.#padding = inputPadding;
+                return this;
+            }
+            else {
+                console.error('padding must be a decimal number between 0-1');
+            }
+        }
+    }
+    axisPadding(input) {
+        if (arguments.length === 0) {
+            return this.#axisPadding;
+        }
+        else {
+            const validNum = (typeof input == typeof 5) &&
+                (input >= 0);
+
+            if (validNum) {
+                this.#axisPadding = input;
+                return this;
+            }
+            else {
+                console.error('axisPadding must be a non-negative number');
+            }
+        }
+    }
     transitionDuration(input) {
         if (arguments.length === 0) {
             return this.#transitionDuration;
@@ -521,6 +676,32 @@ export class LineGraph {
             }
             else {
                 console.error('transitionDuration must be a non-negative number');
+            }
+        }
+    }
+    legendInteractionType(input) {
+        /*
+        Parameters 
+        ----------------
+        input (type: char)
+          - A number for the spacing between the graph and the legend.
+        */
+        let accepted = ['toggle', 'isolate']
+
+        if (arguments.length === 0) {
+            return this.#legendInteractionType;
+        }
+        else {
+            const valid =
+                // (typeof input == typeof 'a') && 
+                accepted.includes(input);
+
+            if (valid) {
+                this.#legendInteractionType = input;
+                return this;
+            }
+            else {
+                console.error('legendInteractionType must be either "toggle" or "isolate"');
             }
         }
     }
@@ -568,6 +749,29 @@ export class LineGraph {
             }
             else {
                 console.error('height must be a non-negative number');
+            }
+        }
+    }
+    lineWidth(inputWidth) {
+        /*
+        Parameters 
+        ----------------
+        inputWidth (type: number)
+          - A non-negative number for the width of the bar graph.
+        */
+        if (arguments.length === 0) {
+            return this.#lineWidth;
+        }
+        else {
+            const validNum = (typeof inputWidth == typeof 5) &&
+                (inputWidth >= 0);
+
+            if (validNum) {
+                this.#lineWidth = inputWidth;
+                return this;
+            }
+            else {
+                console.error('lineWidth must be a non-negative number');
             }
         }
     }
@@ -643,6 +847,22 @@ export class LineGraph {
             return this;
         }
     }
+    htmlLegend(input) {
+        /*
+        Parameters 
+        ----------------
+        inputContainer (type: D3.js selection)
+          - A SVG DOM element to render the html legend in 
+            (inputted as a d3.js selection)
+        */
+        if (arguments.length === 0) {
+            return this.#htmlLegend;
+        }
+        else {
+            this.#htmlLegend = input;
+            return this;
+        }
+    }
     lineGroup(input) {
         if (arguments.length === 0) {
             return this.#lineGroup;
@@ -703,6 +923,7 @@ export class LineGraph {
             return this;
         }
     }
+
     tableCaption(inputCaption) {
         /*
         Parameters 
@@ -747,6 +968,34 @@ export class LineGraph {
             else {
                 console.error('tableSummary must be a non-empty string');
             }
+        }
+    }
+    tableOrder(input) {
+        /*
+          the order property of data tables, array of arrays for each column.
+          ex:
+          input = [
+            [0, 'asc'],
+            [1, 'asc']
+            
+          ]
+          based on https://datatables.net/reference/option/order
+        */
+        if (arguments.length === 0) {
+            return this.#tableOrder;
+        }
+        else {
+            this.#tableOrder = input;
+            return this;
+        }
+    }
+    tableColumns(input) {
+        if (arguments.length === 0) {
+            return this.#tableColumns;
+        }
+        else {
+            this.#tableColumns = input;
+            return this;
         }
     }
     figureAriaLabel(input) {
@@ -821,6 +1070,45 @@ export class LineGraph {
             return this;
         }
     }
+    curve(input) {
+        /*
+            d3.curveCardinal
+                .tension(0)
+            d3.curveNatural
+            d3.curveMonotoneX
+            d3.curveCatmullRom
+                .alpha(0.5)
+        */
+        if (arguments.length === 0) {
+            return this.#curve;
+        }
+        else {
+            this.#curve = input;
+            return this;
+        }
+    }
+    tooltips(inputToggle) {
+        /*
+        Parameters 
+        ----------------
+        inputToggle (type: bool)
+          - True to make the graph have tooltips. False otherwise.
+        */
+        if (arguments.length === 0) {
+            return this.#tooltips;
+        }
+        else {
+            const validBool = (typeof inputToggle == typeof true);
+
+            if (validBool) {
+                this.#tooltips = inputToggle;
+                return this;
+            }
+            else {
+                console.error('tooltips must be a boolean');
+            }
+        }
+    }
     colourSeries(inputKeys) {
         /*
         Parameters 
@@ -866,7 +1154,7 @@ export class LineGraph {
           - An array of string(s) representing key(s) that denote which lines are dashed, dotted, straight
         */
 
-        let accepted = ["dashed", "dotted", "solid"]
+        let accepted = ["dashed", "dotted", "solid", 'none']
 
         if (arguments.length === 0) {
             return this.#lineTypeSeries;
@@ -1098,6 +1386,15 @@ export class LineGraph {
             }
         }
     }
+    tooltipFunction(input) {
+        if (arguments.length === 0) {
+            return this.#tooltipFunction;
+        }
+        else {
+            this.#tooltipFunction = input
+            return this;
+        }
+    }
 
     gridlines(inputToggle) {
         /*
@@ -1122,6 +1419,29 @@ export class LineGraph {
             }
         }
     }
+    displayLegend(inputToggle) {
+        /*
+        Parameters 
+        ----------------
+        inputToggle (type: bool)
+          - True to make the graph displayLegend
+        */
+
+        if (arguments.length === 0) {
+            return this.#displayLegend;
+        }
+        else {
+            const validBool = (typeof inputToggle == typeof true);
+
+            if (validBool) {
+                this.#displayLegend = inputToggle;
+                return this;
+            }
+            else {
+                console.error('displayLegend must be a boolean');
+            }
+        }
+    }
     displayPoints(inputToggle) {
         /*
         Parameters 
@@ -1142,6 +1462,121 @@ export class LineGraph {
             }
             else {
                 console.error('displayPoints must be a boolean');
+            }
+        }
+    }
+    isDataTable(inputToggle) {
+        /*
+        Parameters 
+        ----------------
+        inputToggle (type: bool)
+          - True to make the graph tick text wrap/shrink to fit size.
+        */
+
+        if (arguments.length === 0) {
+            return this.#isDataTable;
+        }
+        else {
+            const validBool = (typeof inputToggle == typeof true);
+
+            if (validBool) {
+                this.#isDataTable = inputToggle;
+                return this;
+            }
+            else {
+                console.error('isDataTable must be a boolean');
+            }
+        }
+    }
+    htmlLegendHideSingle(inputToggle) {
+        /*
+        Parameters 
+        ----------------
+        inputToggle (type: bool)
+          - True to make the graph htmlLegendHideSingle
+        */
+
+        if (arguments.length === 0) {
+            return this.#htmlLegendHideSingle;
+        }
+        else {
+            const validBool = (typeof inputToggle == typeof true);
+
+            if (validBool) {
+                this.#htmlLegendHideSingle = inputToggle;
+                return this;
+            }
+            else {
+                console.error('htmlLegendHideSingle must be a boolean');
+            }
+        }
+    }
+    fitTickText(inputToggle) {
+        /*
+        Parameters 
+        ----------------
+        inputToggle (type: bool)
+          - True to make the graph tick text wrap/shrink to fit size.
+        */
+
+        if (arguments.length === 0) {
+            return this.#fitTickText;
+        }
+        else {
+            const validBool = (typeof inputToggle == typeof true);
+
+            if (validBool) {
+                this.#fitTickText = inputToggle;
+                return this;
+            }
+            else {
+                console.error('fitTickText must be a boolean');
+            }
+        }
+    }
+    captionAbove(inputToggle) {
+        /*
+        Parameters 
+        ----------------
+        inputToggle (type: bool)
+          - True to make the graph tick text wrap/shrink to fit size.
+        */
+
+        if (arguments.length === 0) {
+            return this.#captionAbove;
+        }
+        else {
+            const validBool = (typeof inputToggle == typeof true);
+
+            if (validBool) {
+                this.#captionAbove = inputToggle;
+                return this;
+            }
+            else {
+                console.error('captionAbove must be a boolean');
+            }
+        }
+    }
+    reverseNAxis(inputToggle) {
+        /*
+        Parameters 
+        ----------------
+        inputToggle (type: bool)
+          - True to make the graph tick text wrap/shrink to fit size.
+        */
+
+        if (arguments.length === 0) {
+            return this.#reverseNAxis;
+        }
+        else {
+            const validBool = (typeof inputToggle == typeof true);
+
+            if (validBool) {
+                this.#reverseNAxis = inputToggle;
+                return this;
+            }
+            else {
+                console.error('reverseNAxis must be a boolean');
             }
         }
     }
@@ -1191,6 +1626,28 @@ export class LineGraph {
             }
             else {
                 console.error('displayUncertainties must be a boolean');
+            }
+        }
+    }
+    matchUncertaintyColours(inputToggle) {
+        /*
+        Parameters 
+        ----------------
+        inputToggle (type: bool)
+          - True to make the graph match the uncertainty colours. False otherwise.
+        */
+        if (arguments.length === 0) {
+            return this.#matchUncertaintyColours;
+        }
+        else {
+            const validBool = (typeof inputToggle == typeof true);
+
+            if (validBool) {
+                this.#matchUncertaintyColours = inputToggle;
+                return this;
+            }
+            else {
+                console.error('matchUncertaintyColours must be a boolean');
             }
         }
     }
@@ -1248,12 +1705,120 @@ export class LineGraph {
             return this;
         }
     }
+    tableCellFunction(input) {
+        if (arguments.length === 0) {
+            return this.#tableCellFunction;
+        }
+        else {
+            this.#tableCellFunction = input
+            return this;
+        }
+    }
+    tableRowFunction(input) {
+        if (arguments.length === 0) {
+            return this.#tableRowFunction;
+        }
+        else {
+            this.#tableRowFunction = input
+            return this;
+        }
+    }
+    tableDataSortFunction(input) {
+        if (arguments.length === 0) {
+            return this.#tableDataSortFunction;
+        }
+        else {
+            this.#tableDataSortFunction = input
+            return this;
+        }
+    }
     nTickFormat(input) {
         if (arguments.length === 0) {
             return this.#nTickFormat;
         }
         else {
             this.#nTickFormat = input
+            return this;
+        }
+    }
+    cTickFormat(input) {
+        if (arguments.length === 0) {
+            return this.#cTickFormat;
+        }
+        else {
+            this.#cTickFormat = input
+            return this;
+        }
+    }
+    categorySort(input) {
+        if (arguments.length === 0) {
+            return this.#categorySort;
+        }
+        else {
+            this.#categorySort = input;
+            return this;
+        }
+    }
+    defined(input) {
+        if (arguments.length === 0) {
+            return this.#defined;
+        }
+        else {
+            this.#defined = input;
+            return this;
+        }
+    }
+    hasRendered(input) {
+        if (arguments.length === 0) {
+            return this.#hasRendered;
+        }
+        else {
+            this.#hasRendered = input
+            return this;
+        }
+    }
+    minMaxPadding(input) {
+        if (arguments.length === 0) {
+            return this.#minMaxPadding;
+        }
+        else {
+            this.#minMaxPadding = input
+            return this;
+        }
+    }
+    fixedMinValue(input) {
+        if (arguments.length === 0) {
+            return this.#fixedMinValue;
+        }
+        else {
+            this.#fixedMinValue = input
+            return this;
+        }
+    }
+    fixedMaxValue(input) {
+        if (arguments.length === 0) {
+            return this.#fixedMaxValue;
+        }
+        else {
+            this.#fixedMaxValue = input
+            return this;
+        }
+    }
+    noDataAvailable(input) {
+        if (arguments.length === 0) {
+            return this.#noDataAvailable;
+        }
+        else {
+            this.#noDataAvailable = input
+            return this;
+        }
+    }
+    pointFillFunction(input) {
+        if (arguments.length === 0) {
+            return this.#pointFillFunction;
+        }
+        else {
+            this.#pointFillFunction = input;
             return this;
         }
     }
@@ -1283,6 +1848,19 @@ export class LineGraph {
             .attr('aria-label', this.#figureAriaLabel)
             .attr('aria-description', this.#figureAriaDescription)
             .attr('tabindex', 0)
+
+        this.#container
+            .append('text')
+            .attr('class', 'noData')
+            .attr('opacity', 0)
+            .attr('display', 'none')
+            .attr('text-anchor', 'middle')
+            .attr('alignment-baseline', 'middle')
+            .attr('dominant-baseline', 'middle')
+            .attr('x', (this.#width + this.#margins.l - this.#margins.r) / 2)
+            .attr('y', (this.#height + this.#margins.t - this.#margins.b) / 2)
+            .text(this.#noDataAvailable)
+
     }
     initCategories() {
         let categories = [];
@@ -1292,15 +1870,22 @@ export class LineGraph {
                 categories.push(cat)
             }
         })
+
+        if (this.#categorySort) {
+            this.#categories = this.#categorySort(categories);
+        }
+        else {
+            this.#categories = categories;
+        }
+
         this.#categoryLookup = {};
         this.#categoryReverseLookup = {};
 
-        categories.map((el, i) => {
+        this.#categories.map((el, i) => {
             this.#categoryLookup[el] = "val" + i;
             this.#categoryReverseLookup["val" + i] = el;
         })
         // console.log('categories', categories)
-        this.#categories = categories;
     }
     initSymbols() {
         this.#pointSymbolDefault.size(this.#pointSize)
@@ -1345,33 +1930,38 @@ export class LineGraph {
         }
         // console.log('filteredData', data)
         this.#min = d3.min(data, (d) => {
-            // console.log('posMin', parseFloat(d[this.#nKey]))
-
-            // if (this.#selectedCategories && this.#selectedCategories.includes(d[this.#categoryKey])){
-            //     console.log(d[this.#categoryKey], d[this.#nKey])
-            //     return parseFloat(d[this.#nKey])
-            // }
-            // else if (!this.#selectedCategories)
-            //     return parseFloat(d[this.#nKey])
-            return parseFloat(d[this.#nKey])
+            return this.#lowerUncertainty ? d3.min([Number(d[this.#nKey]), Number(d[this.#lowerUncertainty])]) : Number(d[this.#nKey]);
         });
         this.#max = d3.max(data, (d) => {
-            // if (this.#selectedCategories && this.#selectedCategories.includes(d[this.#categoryKey])){
-            //     return parseFloat(d[this.#nKey])
-            // }
-            // else if (!this.#selectedCategories)
-            //     return parseFloat(d[this.#nKey])
-            return parseFloat(d[this.#nKey])
+            return this.#upperUncertainty ? d3.max([Number(d[this.#nKey]), Number(d[this.#upperUncertainty])]) : Number(d[this.#nKey]);
         });
+        if (Array.isArray(this.#minMaxPadding)) {
+            this.#min = this.#min - this.#min * this.#minMaxPadding[0]
+            this.#max = this.#max + this.#max * this.#minMaxPadding[1]
+        }
+        else {
+            let minMaxDifference = Math.abs(this.#max - this.#min);
+            this.#min = this.#min - (minMaxDifference * this.#minMaxPadding)
+            this.#max = this.#max + (minMaxDifference * this.#minMaxPadding)
+        }
 
-        // console.log("min", this.#min)
-        // console.log("max", this.#max)
+        if (!isNaN(this.#fixedMinValue)) {
+            this.#min = this.#fixedMinValue;
+        }
+        if (!isNaN(this.#fixedMaxValue)) {
+            this.#max = this.#fixedMaxValue;
+        }
+
+        let domain = this.#reverseNAxis ? [this.#max, this.#min] : [this.#min, this.#max]
 
         this.#nScale = d3
             .scaleLinear()
-            .domain([this.#min, this.#max])
-            .range([(this.#height - this.#margins.b), this.#margins.t]);
+            .domain(domain)
+            .range([(this.#height - this.#margins.b) - this.#axisPadding, this.#margins.t]);
 
+        if (this.#nAxisNice) {
+            this.#nScale.nice();
+        }
     }
     initCScale() {
         /* 
@@ -1397,7 +1987,11 @@ export class LineGraph {
             .scalePoint()
             // .scaleBand()
             .domain(myDomain) //this.#data.map(d => d[this.#cSeries])
-            .range([this.#margins.l, this.#width - this.#margins.r])
+            .range([this.#margins.l + this.#axisPadding, this.#width - this.#margins.r])
+
+        if (this.#padding) {
+            this.#cScale.padding(this.#padding)
+        }
     }
     initSecondaryScale() {
         this.#secondaryNScale = d3
@@ -1414,7 +2008,7 @@ export class LineGraph {
             .domain(this.#categories)
             .range(this.#colourSeries)
     }
-    initAxes(cAxisOptions = {}, nAxisOptions = {}, sAxisOptions = {}) {
+    initAxes() {
         /*
         This function initialises the bottom and left scales for the bar graph
         
@@ -1433,6 +2027,32 @@ export class LineGraph {
         -----------------
         undefined
         */
+
+
+        let nAxisOptions = {};
+        let cAxisOptions = {};
+        let sAxisOptions = {};
+
+        if (this.#nAxisTickNumber) {
+            nAxisOptions['ticks'] = this.#nAxisTickNumber;
+        }
+        if (this.#gridlines) {
+            const gridHeight = this.#height - this.#margins.b - this.#margins.t;
+            const gridWidth = this.#width - this.#margins.l - this.#margins.r;
+            const gridlineLength = -gridWidth
+
+            nAxisOptions["tickSizeInner"] = gridlineLength
+            nAxisOptions["tickPadding"] = 10
+        }
+        if (this.#cAxisTickSkip > 0) {
+            cAxisOptions['tickValues'] = this.#cScale.domain().filter((d, i) => i % this.#cAxisTickSkip === 0)
+        }
+        if (this.#nTickFormat) {
+            nAxisOptions["tickFormat"] = this.#nTickFormat;
+        }
+        if (this.#cTickFormat) {
+            cAxisOptions["tickFormat"] = this.#cTickFormat;
+        }
 
         // Create axes
         let n = d3.axisLeft(this.#nScale);
@@ -1477,25 +2097,20 @@ export class LineGraph {
         }
         this.initColourScale();
 
-        let nAxisOptions = {};
-        let cAxisOptions = {};
-        let sAxisOptions = {};
-        if (this.#gridlines) {
-            const gridHeight = this.#height - this.#margins.b - this.#margins.t;
-            const gridWidth = this.#width - this.#margins.l - this.#margins.r;
-            const gridlineLength = -gridWidth
 
-            nAxisOptions["tickSizeInner"] = gridlineLength
-            nAxisOptions["tickPadding"] = 10
-        }
-        if (this.#cAxisTickSkip > 0) {
-            cAxisOptions['tickValues'] = this.#cScale.domain().filter((d, i) => i % this.#cAxisTickSkip === 0)
-        }
-        if (this.#nTickFormat) {
-            nAxisOptions["tickFormat"] = this.#nTickFormat;
-        }
 
-        this.initAxes(cAxisOptions, nAxisOptions, sAxisOptions);
+        this.initAxes();
+        return this;
+    }
+    clear() {
+        /* 
+        Clears all contents of the SVG container, wrapper
+        */
+
+        this.#container
+            .selectAll("*")
+            .remove();
+
         return this;
     }
     render() {
@@ -1518,27 +2133,49 @@ export class LineGraph {
             this.#addTable();
         }
 
+        this.#hasRendered = true;
+
         return this;
     }
+    #showNoData(show = true) {
+        this.#lineGroup.attr('opacity', show ? 0 : 1)
+        this.#container.select('.noData')
+            .attr('display', show ? 'auto' : 'none')
+            .attr('opacity', show ? 1 : 0)
+    }
     update() {
-        this.#updateAxes();
-        this.#renderLines();
-        this.#renderTitles();
-        this.#renderLegend();
+        if (this.#dataValid) {
+            this.#showNoData(false)
+            this.#updateAxes();
+            this.#renderLines();
+            this.#renderTitles();
+            this.#renderLegend();
 
-        if (this.#hoverFade) {
-            this.#addHoverFadeout();
+            if (this.#hoverFade) {
+                this.#addHoverFadeout();
+            }
+            if (this.#interactive) {
+                this.#addInteraction();
+            }
+            if (this.#table) {
+                this.#addTable();
+            }
         }
-
-        if (this.#interactive) {
-            this.#addInteraction();
-        }
-
-        if (this.#table) {
-            this.#addTable();
+        else {
+            this.#showNoData(true)
+            if (this.#table) {
+                this.#addTable();
+            }
         }
 
         return this;
+    }
+    magic() {
+        this.init()
+
+        this.#hasRendered ? this.update() : this.render()
+
+        return this
     }
     //#endregion
 
@@ -1580,10 +2217,12 @@ export class LineGraph {
             .attr('transform', `translate(0, ${height})`)
             .call(this.#axisGens[h])
 
-        if (h == 'c') {
+        if (h == 'c' && this.#fitTickText) {
+            let wrapWidth = this.#cScale.step()
+
             hAxis
                 .selectAll('.tick text')
-            // .call(this.#wrap, this.#cScale.bandwidth() + this.#cScale.padding())
+                .call(this.#wrap, wrapWidth)
             // .call(this.#fitToConstraints, this.#cAxisTitleSpacing, this)
         }
 
@@ -1627,10 +2266,15 @@ export class LineGraph {
             let hAxis = axes
                 .select(`.${h}`)
                 .call(this.#axisGens[h])
-            hAxis
-                .selectAll(".tick text")
-            // .call(this.#wrap, this.#cScale.bandwidth() + this.#cScale.padding())
-            // .call(this.#fitToConstraints, this.#cAxisTitleSpacing, this)
+
+            if (h == 'c' && this.#fitTickText) {
+                let wrapWidth = this.#cScale.step()
+
+                hAxis
+                    .selectAll('.tick text')
+                    .call(this.#wrap, wrapWidth)
+                // .call(this.#fitToConstraints, this.#cAxisTitleSpacing, this)
+            }
 
             hAxis
                 .selectAll(".tick text")
@@ -1645,9 +2289,13 @@ export class LineGraph {
                 .call(this.#axisGens[h]);
         }
     }
-    #pathTween(lineGen, precision) {
-        return function(d, k) {
-            let d1 = lineGen(d)
+    //https://observablehq.com/@d3/path-tween
+    #pathTween() {
+        let that = this;
+        let precision = 4;
+        return function(d) {
+            let d1 = that.#lineGen(d)
+            // console.log(d, d1)
             const path0 = this;
             const path1 = path0.cloneNode();
             path1.setAttribute("d", d1);
@@ -1681,76 +2329,109 @@ export class LineGraph {
                 return vertical ? this.#cScale(d[this.#cKey]) : this.#cScale(d[this.#cKey]) - this.#uncertaintyWidth / 2
             })
             .attr('x2', d => vertical ? this.#cScale(d[this.#cKey]) : this.#cScale(d[this.#cKey]) + this.#uncertaintyWidth / 2)
+        // .attr('opacity', 1)
+    }
+    #dashArray(i) {
+        // console.log(this.#lineGen(d))
+        if (!this.#lineTypeSeries) {
+            return 0
+        }
+        if (this.#lineTypeSeries[i] == "dashed") {
+            return 10
+        }
+        else if (this.#lineTypeSeries[i] == "dotted") {
+            return 4
+        }
+        else if (this.#lineTypeSeries[i] == "solid") {
+            return 0
+        }
     }
     #renderLines() {
+        let that = this;
+        
+        // console.log(this.#data)
         // this.#container
         if (!this.#lineGroup)
             this.#lineGroup = this.#container.append('g').attr('class', 'lines')
 
         this.#lineGen = d3.line()
             // .curve(
-            //     d3.curveCardinal
-            //         .tension(0.75)
-            // d3.curveNatural
+            //     // d3.curveCardinal
+            //     //     .tension(0)
+            //     // d3.curveNatural
+            //     // d3.curveMonotoneX
+            //     d3.curveCatmullRom
+            //         .alpha(0.5)
             // )
             .x((d) => { return this.#cScale(d[this.#cKey]); })
-            .y((d) => { return this.#nScale(d[this.#nKey]); });
+            .y((d) => { return this.#nScale(d[this.#nKey]); })
+            .defined((d, i) => {
+                if (this.#defined) {
+                    return this.#defined(d);
+                }
+                return (!isNaN(d[this.#nKey])) ? true : false;
+            })
+
+        if (this.#curve) {
+            this.#lineGen
+                .curve(this.#curve)
+        }
+
+        let determinePointFill = (d) => {
+            let my_colour = this.#colourScale(d[this.#categoryKey]);
+            if (this.#pointFillFunction) {
+                return this.#pointFillFunction(d, my_colour);
+            }
+            return my_colour;
+        }
+
 
         //find all the relevant line data
         let lineData = []
+
+
         this.#categories.map(cat => {
-            // console.log(this.#data.filter(el => el[this.#categoryKey] == cat))
-            lineData.push(this.#data.filter(el => el[this.#categoryKey] == cat && !isNaN(el[this.#nKey])))
+            lineData.push(this.#data.filter(el => el[this.#categoryKey] == cat))
+            // lineData.push(this.#data.filter(el => el[this.#categoryKey] == cat && !isNaN(el[this.#nKey])))
         })
+        // console.log('lineData', lineData, this.#data)
 
         let createuncertaintyLine = (selection, id, key, vertical = true) => {
             selection.append('line')
-                // .attr('class', 'uncertainty')
                 .attr('data-uncertainty', id)
-                // .attr("fill", (d, i) => this.#colourScale(this.#categories[i]))
-
-                .attr("stroke", 'black')
-                // .attr("stroke", (d, i) => this.#colourScale(d[this.#categoryKey]))
-                .attr('opacity', d => {
-                    // console.log(d)
-                    if (d[this.#lowerUncertainty] && d[this.#upperUncertainty])
-                        return 1
-                    else
-                        return 0
+                // .attr("stroke", 'black')
+                .attr("stroke", d => {
+                    if (this.#matchUncertaintyColours) {
+                        return this.#colourScale(d[this.#categoryKey])
+                    }
+                    else {
+                        return 'black'
+                    }
                 })
-
                 .attr('y1', d => vertical ? this.#nScale(d[this.#lowerUncertainty]) : this.#nScale(d[key]))
                 .attr('y2', d => vertical ? this.#nScale(d[this.#upperUncertainty]) : this.#nScale(d[key]))
                 .attr('x1', d => vertical ? this.#cScale(d[this.#cKey]) : this.#cScale(d[this.#cKey]) - this.#uncertaintyWidth / 2)
                 .attr('x2', d => vertical ? this.#cScale(d[this.#cKey]) : this.#cScale(d[this.#cKey]) + this.#uncertaintyWidth / 2)
         }
 
-        //https://observablehq.com/@d3/path-tween
-        // function pathTween(lineGen, precision) {
-        //     return function(d, k) {
-        //         let d1 = lineGen(d)
-        //         const path0 = this;
-        //         const path1 = path0.cloneNode();
-        //         path1.setAttribute("d", d1);
-        //         const n0 = path0.getTotalLength();
-        //         const n1 = path1.getTotalLength();
 
-        //         // Uniform sampling of distance based on specified precision.
-        //         const distances = [0];
-        //         const dt = precision / Math.max(n0, n1);
-        //         let i = 0;
-        //         while ((i += dt) < 1) distances.push(i);
-        //         distances.push(1);
-
-        //         // Compute point-interpolators at each distance.
-        //         const points = distances.map((t) => {
-        //             const p0 = path0.getPointAtLength(t * n0);
-        //             const p1 = path1.getPointAtLength(t * n1);
-        //             return d3.interpolate([p0.x, p0.y], [p1.x, p1.y]);
-        //         });
-
-        //         return (t) => t < 1 ? "M" + points.map((p) => p(t)).join("L") : d1;
-        //     };
+        // if (this.#hasRendered) {
+        //     let lowerOrder = []
+        //     let lowerOrderCheck = []
+        //     this.#lineGroup
+        //     .selectAll('g.line-group')
+        //         .each(function(d,i) {
+        //             console.log(d,i)
+        //             if (that.#categories.includes(d[0][that.#categoryKey])){
+        //                 lowerOrder.push(this);
+        //                 lowerOrderCheck.push(d[0][that.#categoryKey])
+        //             }
+        //         })
+        //     let arrLength = lowerOrder.length;
+        //     for (let i = 0; i < arrLength; i++) {
+        //         let pop = lowerOrder.pop();
+        //         d3.select(pop).lower()
+        //     }
         // }
 
         this.#lineGroup
@@ -1764,30 +2445,16 @@ export class LineGraph {
                         .attr('opacity', 1)
                         .attr('tabindex', -1)
                         .attr('aria-label', (d, i) => this.#categories[i])
-                    // .attr('data-category', (d, i) => this.#categoryLookup[this.#categories[i]])
 
-                    if (!this.#hideLines) {
+                    if (this.#hideLines === false) {
                         g.append('path')
                             .attr('class', 'line')
                             .attr('opacity', 1)
                             .attr("fill", "none")
                             .attr("stroke", (d, i) => this.#colourScale(this.#categories[i]))
-                            .attr("stroke-width", 4)
-                            .style("stroke-dasharray", (d, i) => {
-                                // console.log(d)
-                                if (!this.#lineTypeSeries) {
-                                    return 0
-                                }
-                                if (this.#lineTypeSeries[i] == "dashed") {
-                                    return 10
-                                }
-                                else if (this.#lineTypeSeries[i] == "dotted") {
-                                    return 4
-                                }
-                                else if (this.#lineTypeSeries[i] == "solid") {
-                                    return 0
-                                }
-                            })
+                            .attr("stroke-width", this.#lineWidth)
+                            .style("stroke-dasharray", (d, i) => this.#dashArray(i))
+                            .style('display', (d, i) => this.#lineTypeSeries && this.#lineTypeSeries[i] == 'none' ? 'none' : null)
                             .attr("d", this.#lineGen)
                             .attr('opacity', 0)
                             .transition()
@@ -1810,9 +2477,18 @@ export class LineGraph {
                                                 return this.#pointSymbolMap[this.#categorySymbolMap[d[this.#categoryKey]]](d);
                                             return this.#pointSymbolMap[this.#defaultSymbol](d);
                                         })
-                                        .attr("fill", d => this.#colourScale(d[this.#categoryKey]))
-                                        .attr("transform", d => `translate(${this.#cScale(d[this.#cKey])}, ${this.#nScale(d[this.#nKey])})`)
+                                        .attr("fill", d => {
+                                            return determinePointFill(d)
+                                        })
+                                        .attr("transform", d => {
+                                            // console.log(d[this.#nKey])
+                                            return `translate(${this.#cScale(d[this.#cKey])}, ${this.#nScale(d[this.#nKey])})`
+                                        })
                                         .attr('opacity', 0)
+                                        .attr('tabindex', -1)
+                                        .attr('aria-label', (d, i) => {
+                                            return `${d[this.#cKey]} - ${d[this.#categoryKey]}${this.#isFrench ? " " : ""}: ${d[this.#nKey]}`
+                                        })
                                         .transition()
                                         .duration(this.#transitionDuration)
                                         .attr('opacity', 1);
@@ -1823,7 +2499,11 @@ export class LineGraph {
                     if (this.#displayUncertainties) {
                         g
                             .selectAll('g.uncertainty')
-                            .data(d => d.filter(el => !isNaN(el[this.#nKey])))
+                            .data(d => d.filter(el => {
+                                return !isNaN(el[this.#nKey]) &&
+                                    el[this.#upperUncertainty] !== "" &&
+                                    el[this.#lowerUncertainty] !== ""
+                            }))
                             .join(
                                 enter => {
                                     let g = enter.append('g')
@@ -1846,28 +2526,35 @@ export class LineGraph {
                 },
                 update => {
                     update
+                        .attr('aria-label', (d, i) => this.#categories[i])
                         .transition()
                         .duration(this.#transitionDuration)
                         .attr('opacity', 1);
-                    if (!this.#hideLines) {
+                    if (this.#hideLines === false) {
                         update.select('path.line')
+                            .style("stroke-dasharray", (d, i) => this.#dashArray(i))
+                            .style('display', (d, i) => this.#lineTypeSeries && this.#lineTypeSeries[i] == 'none' ? 'none' : null)
                             .transition()
                             .duration(this.#transitionDuration)
-                            // .style("stroke-dasharray", (d, i) => {
-                            //     if (this.#lineTypeSeries[i] == "dashed"){
-                            //         return 10
-                            //     }
-                            //     else if (this.#lineTypeSeries[i] == "dotted"){
-                            //         return 4
-                            //     }
-                            //     else if (this.#lineTypeSeries[i] == "solid"){
-                            //         return 0
-                            //     }
-                            // })
-                            .attr("stroke", (d, i) => this.#colourScale(this.#categories[i]))
-                            .attrTween("d", this.#pathTween(this.#lineGen, 4))
+                            .attr("stroke", (d, i) => {
+                                // console.log(d, this.#lineGen(d))
+                                return this.#colourScale(this.#categories[i])
+                            })
+                            .attrTween("d", function(d) {
+                                var previous = d3.select(this).attr('d');
+                                var current = that.#lineGen(d);
+                                return interpolatePath(previous, current);
+                            })
                     }
-                    
+                    else {
+                        update
+                            .selectAll('path.line')
+                            .transition()
+                            .duration(this.#transitionDuration)
+                            .attr('opacity', 0)
+                            .remove()
+                    }
+
                     if (this.#displayPoints) {
                         update
                             .selectAll('path.point')
@@ -1882,15 +2569,24 @@ export class LineGraph {
                                                 return this.#pointSymbolMap[this.#categorySymbolMap[d[this.#categoryKey]]](d);
                                             return this.#pointSymbolMap[this.#defaultSymbol](d);
                                         })
-                                        .attr("fill", d => this.#colourScale(d[this.#categoryKey]))
+                                        .attr("fill", d => {
+                                            return determinePointFill(d)
+                                        })
                                         .attr("transform", d => `translate(${this.#cScale(d[this.#cKey])}, ${this.#nScale(d[this.#nKey])})`)
                                         .attr('opacity', 0)
+                                        .attr('tabindex', -1)
+                                        .attr('aria-label', (d, i) => {
+                                            return `${d[this.#cKey]} - ${d[this.#categoryKey]}${this.#isFrench ? " " : ""}: ${d[this.#nKey]}`
+                                        })
                                         .transition()
                                         .duration(this.#transitionDuration)
                                         .attr('opacity', 1);
                                 },
                                 update => {
                                     update
+                                        .attr('aria-label', (d, i) => {
+                                            return `${d[this.#cKey]} - ${d[this.#categoryKey]}${this.#isFrench ? " " : ""}: ${d[this.#nKey]}`
+                                        })
                                         .transition()
                                         .duration(this.#transitionDuration)
                                         .attr('d', d => {
@@ -1926,7 +2622,11 @@ export class LineGraph {
                     if (this.#displayUncertainties) {
                         update
                             .selectAll('g.uncertainty')
-                            .data(d => d.filter(el => !isNaN(el[this.#nKey])))
+                            .data(d => d.filter(el => {
+                                return !isNaN(el[this.#nKey]) &&
+                                    el[this.#upperUncertainty] !== "" &&
+                                    el[this.#lowerUncertainty] !== ""
+                            }))
                             .join(
                                 enter => {
                                     let g = enter.append('g')
@@ -1942,7 +2642,10 @@ export class LineGraph {
                                     createuncertaintyLine(g, 'connector')
                                 },
                                 update => {
-
+                                    update
+                                        .transition()
+                                        .duration(this.#transitionDuration)
+                                        .attr('opacity', 1)
 
                                     this.#updateUncertaintyLine(update.select(`line[data-uncertainty='top']`), this.#upperUncertainty, false)
                                     this.#updateUncertaintyLine(update.select(`line[data-uncertainty='bottom']`), this.#lowerUncertainty, false)
@@ -1975,6 +2678,10 @@ export class LineGraph {
                         .remove()
                 }
             )
+        //add tooltips
+        if (this.#tooltips && this.#displayPoints) {
+            this.#renderTooltips(this.#lineGroup.selectAll('path.point'));
+        }
     }
     #renderTitles() {
         // Create subgroup 
@@ -1986,24 +2693,27 @@ export class LineGraph {
         const graphTitle = titles.select('.graph-title')
 
         // Render chart title
-        if (graphTitle.empty()) {
+        if (graphTitle.empty() && this.#graphTitle) {
             //add title
             titles
                 .append('text')
                 .attr('class', 'graph-title')
-                .attr('x', (this.#width - this.#margins.r) / 2)
+                // .attr('x', (this.#width - this.#margins.r) / 2)
+                .attr('x', (this.#width + this.#margins.l - this.#margins.r) / 2)
                 .attr('y', this.#margins.t / 2)
                 .attr('dy', 0)
                 .attr('opacity', 1)
                 .attr('text-anchor', 'middle')
                 .text(this.#graphTitle)
+                .call(this.#wrap, this.#width - this.#width * 0.1)
             // .call(this.#wrap, this.#width)
         }
-        else if (graphTitle.text() !== this.#graphTitle) {
+        else if (!graphTitle.empty() && graphTitle.text() !== this.#graphTitle) {
             //transition existing title to new title
             graphTitle
                 .attr('opacity', 0)
                 .text(this.#graphTitle)
+                .call(this.#wrap, this.#width - this.#width * 0.1)
             // .call(this.#wrap, this.#width)
             graphTitle
                 .transition()
@@ -2045,15 +2755,16 @@ export class LineGraph {
                 .attr('text-anchor', 'middle')
                 .attr('alignment-baseline', v == 'c' ? "after-edge" : null)
                 .attr('dominant-baseline', v == 'c' ? "hanging" : null)
+                .attr('data-value', vTitle)
                 .html(vTitle)
-                .call(this.#wrap, vtAxisLength - vtAxisLength * 0.2)
+                .call(this.#wrap, vtAxisLength - vtAxisLength * 0.05)
         }
-        else if (vAxis.text() !== vTitle) {
-
+        else if (vAxis.attr('data-value') !== vTitle) {
             vAxis
                 .attr('opacity', 0)
+                .attr('data-value', vTitle)
                 .html(vTitle)
-                .call(this.#wrap, vtAxisLength - vtAxisLength * 0.2)
+                .call(this.#wrap, vtAxisLength - vtAxisLength * 0.05)
             vAxis
                 .transition()
                 .duration(this.#transitionDuration)
@@ -2132,6 +2843,7 @@ export class LineGraph {
         }
     }
     #renderLegend() {
+        let that = this;
         if (this.#legendGroup) {
             this.#legendGroup
                 .transition()
@@ -2144,6 +2856,10 @@ export class LineGraph {
                 .attr('class', 'legend')
                 .attr('transform', `translate(${this.#legendPosition[0]}, ${this.#legendPosition[1]})`)
         }
+
+        this.#legendGroup.attr('display', this.#displayLegend ? "block" : "none")
+
+
 
         this.#legendGroup
             .selectAll('g')
@@ -2163,28 +2879,19 @@ export class LineGraph {
                         .transition()
                         .duration(this.#transitionDuration)
                         .attr('opacity', 1)
-                    if (!this.#hideLines) {
+                    if (this.#hideLines === false) {
                         g.append('line')
-                            .attr("stroke", (d, i) => this.#colourScale(d))
-                            .attr("stroke-width", 4)
+                            .attr("stroke", (d, i) => {
+                                // console.log('line stroke d', d)
+                                return this.#colourScale(d)
+                            })
+                            .attr("stroke-width", this.#lineWidth)
                             .attr("x1", 0)
                             .attr("y1", 0)
                             .attr("x2", lineLength)
                             .attr("y2", 0)
-                            .style("stroke-dasharray", (d, i) => {
-                                if (!this.#lineTypeSeries) {
-                                    return 0
-                                }
-                                if (this.#lineTypeSeries[i] == "dashed") {
-                                    return 10
-                                }
-                                else if (this.#lineTypeSeries[i] == "dotted") {
-                                    return 4
-                                }
-                                else if (this.#lineTypeSeries[i] == "solid") {
-                                    return 0
-                                }
-                            })
+                            .style("stroke-dasharray", (d, i) => this.#dashArray(i))
+                            .style('display', (d, i) => this.#lineTypeSeries && this.#lineTypeSeries[i] == 'none' ? 'none' : null)
                     }
 
                     let text = g.append('text')
@@ -2214,8 +2921,12 @@ export class LineGraph {
                                 }
                                 return this.#pointSymbolMap[this.#defaultSymbol](d);
                             })
-                            .attr("fill", d => this.#colourScale(d))
+                            .attr("fill", d => {
+                                // console.log('point fill d', d)
+                                return this.#colourScale(d)
+                            })
                             .attr("transform", d => `translate(${lineLength/2}, 0)`)
+                            .attr('opacity', 1)
                     }
 
                     if (this.#interactive) {
@@ -2255,10 +2966,73 @@ export class LineGraph {
                         })
                         .text(d => d)
                     // console.log(text)
-                    // if (this.#legendTextWrapWidth && text.node().getComputedTextLength() > this.#legendTextWrapWidth) {
-                    //     console.log(text.node().getComputedTextLength(), this.#legendTextWrapWidth)
-                    //     text.call(this.#wrap, this.#legendTextWrapWidth)
-                    // }
+                    if (this.#legendTextWrapWidth && text.node() && text.node().getComputedTextLength() > this.#legendTextWrapWidth) {
+                        // console.log(text.node().getComputedTextLength(), this.#legendTextWrapWidth)
+                        text.call(this.#wrap, this.#legendTextWrapWidth)
+                        text.call(this.#centerTSpans)
+                    }
+
+                    if (this.#displayPoints) {
+                        update
+                            .selectAll('path')
+                            .data(d => [d])
+                            .join(
+                                enter => {
+                                    enter.append('path')
+                                        .attr('d', d => {
+                                            //get the symbol for the category
+                                            if (this.#pointTypeSeries) {
+                                                return this.#pointSymbolMap[this.#categorySymbolMap[d]](d)
+                                            }
+                                            return this.#pointSymbolMap[this.#defaultSymbol](d);
+                                        })
+                                        .attr("fill", d => {
+                                            // console.log('point fill d', d)
+                                            return this.#colourScale(d)
+                                        })
+                                        .attr("transform", d => `translate(${lineLength/2}, 0)`)
+                                        .attr('opacity', 0)
+                                        .transition()
+                                        .duration(this.#transitionDuration)
+                                        .attr('opacity', 1)
+                                },
+                                update => {
+                                    update
+                                        .transition()
+                                        .duration(this.#transitionDuration)
+                                        .attr("transform", d => `translate(${lineLength/2}, 0)`)
+                                        .attr('d', d => {
+                                            //get the symbol for the category
+                                            // console.log(this.#categorySymbolMap[d])
+                                            if (this.#pointTypeSeries) {
+                                                return this.#pointSymbolMap[this.#categorySymbolMap[d]](d)
+                                            }
+                                            return this.#pointSymbolMap[this.#defaultSymbol](d);
+                                        })
+                                        .attr("fill", d => {
+                                            // console.log('point fill d', d)
+                                            return this.#colourScale(d)
+                                        })
+                                        .attr('opacity', 1)
+                                },
+                                exit => {
+                                    exit
+                                        .transition()
+                                        .duration(this.#transitionDuration)
+                                        .attr('opacity', 0)
+                                        .remove()
+                                }
+                            )
+
+                    }
+                    else {
+                        update
+                            .selectAll('path')
+                            .transition()
+                            .duration(this.#transitionDuration)
+                            .attr('opacity', 0)
+                            .remove()
+                    }
 
                     text
                         .transition()
@@ -2275,6 +3049,113 @@ export class LineGraph {
                         .remove()
                 }
             )
+
+        //add an html legend at the selection specified
+        if (this.#htmlLegend) {
+            //if more than one legend item, build the legend
+            if (this.#htmlLegendHideSingle && this.#categories.length <= 1) {
+                this.#htmlLegend.html("")
+            }
+            else {
+                this.#htmlLegend.html("")
+                this.#htmlLegend
+                    .style("list-style", "none")
+                    .style("text-align", "center")
+                    .style("text-wrap", "balance")
+                    .style("padding", 0)
+
+                this.#categories
+                    .forEach((text, i) => {
+                        //add legend item
+                        let li = this.#htmlLegend
+                            .append('li')
+                            .style("display", this.#legendOrientation == "v" ? "block" : "inline-block")
+                            .style("margin-right", "15px")
+                            .style("margin-left", "15px")
+                            .style("text-align", "left")
+                            // .classed(`val${i}`, true)
+                            .classed(this.#categoryLookup[text], true)
+                            .classed('selected', true)
+
+
+                        //simulate the click, and the opacity
+                        li.on('click', function() {
+                            if (that.#interactive) {
+                                let selection = d3.select(this)
+                                let lgSelection = that.#legendGroup.select(`g[data-category="${selection.attr('class').split(' ')[0]}"]`);
+
+                                lgSelection.dispatch('click')
+                                // that.#legendGroup.select(`text.val${i}`).dispatch('click')
+                                if (that.#legendInteractionType == 'toggle'){
+                                    let selected = selection.classed('selected')
+                                    selection
+                                        .classed('selected', !selected)
+                                        .transition()
+                                        .duration(that.#transitionDuration)
+                                        .style('opacity', selected ? 0.3 : 1)
+                                }
+                            }
+                        })
+
+                        li.style('cursor', this.#interactive ? 'pointer' : 'auto')
+
+                        li.on('mouseover', function() {
+                            that.#legendGroup.select(`.legend-group[data-category='val${i}']`).dispatch('mouseover')
+                        })
+                        li.on('mouseout', function() {
+                            that.#legendGroup.select(`.legend-group[data-category='val${i}']`).dispatch('mouseout')
+                        })
+
+
+                        let div = li.append('div')
+                            .attr('class', 'listDiv')
+                            .style("display", "grid")
+                            .style("grid-template-columns", `${this.#legendLineLength}px auto`)
+
+                        let svg = div
+                            .append('svg')
+                            .attr('width', `${this.#legendLineLength}px`)
+                            .attr('height', "20px")
+                            .style("position", "relative")
+                            .style("top", "50%")
+                            .style("transform", "translate(0, -9px)")
+                        if (this.#hideLines === false) {
+                            svg.append('line')
+                                .attr("stroke", (d) => {
+                                    return this.#colourScale(text)
+                                })
+                                .attr("stroke-width", this.#lineWidth)
+                                .attr("x1", 0)
+                                .attr("y1", 10)
+                                .attr("x2", this.#legendLineLength)
+                                .attr("y2", 10)
+                                .style("stroke-dasharray", (d) => this.#dashArray(i))
+                                .style('display', (d) => this.#lineTypeSeries && this.#lineTypeSeries[i] == 'none' ? 'none' : null)
+                        }
+                        if (this.#displayPoints) {
+                            svg.append('path')
+                                .attr('d', d => {
+                                    //get the symbol for the category
+                                    this.#pointSymbolMap[this.#defaultSymbol].size(100)
+                                    if (this.#pointTypeSeries) {
+                                        return this.#pointSymbolMap[this.#categorySymbolMap[text]](text)
+                                    }
+                                    return this.#pointSymbolMap[this.#defaultSymbol](text)
+                                })
+                                .attr("fill", d => {
+                                    // console.log('point fill d', d)
+                                    return this.#colourScale(text)
+                                })
+                                .attr("transform", d => `translate(${this.#legendLineLength/2}, 10)`)
+                        }
+
+                        div.append('span')
+                            .attr('class', 'legend-text')
+                            .style('margin-left', "10px")
+                            .text(text)
+                    })
+            }
+        }
     }
     #findSelectedCategories(dataCategory = true) {
         let selectedValues = [];
@@ -2327,6 +3208,7 @@ export class LineGraph {
             let lineSelection = group ? group : this.#lineGroup.select(`g[data-category='${category}']`);
 
             lineSelection
+                .style('pointer-events', 'none')
                 .transition()
                 .duration(this.#transitionDuration)
                 .attr('opacity', 0)
@@ -2336,6 +3218,7 @@ export class LineGraph {
             let lineSelection = group ? group : this.#lineGroup.select(`g[data-category='${category}']`);
 
             lineSelection
+                .style('pointer-events', 'auto')
                 .transition()
                 .duration(this.#transitionDuration)
                 .attr('opacity', 1)
@@ -2346,14 +3229,19 @@ export class LineGraph {
             that.#findSelectedCategories(false).map(cat => {
                 let g = this.#lineGroup.select(`g[data-category='${cat}']`)
                 g
+                    .style('pointer-events', 'auto')
                     .transition()
                     .duration(this.#transitionDuration)
                     .attr('opacity', 1)
-                if (!this.#hideLines) {
+                if (this.#hideLines === false) {
                     g.select('path.line')
                         .transition()
                         .duration(this.#transitionDuration)
-                        .attrTween("d", this.#pathTween(this.#lineGen, 4))
+                        .attrTween("d", function(d) {
+                            var previous = d3.select(this).attr('d');
+                            var current = that.#lineGen(d);
+                            return interpolatePath(previous, current);
+                        })
                 }
 
                 if (this.#displayPoints) {
@@ -2366,7 +3254,6 @@ export class LineGraph {
                 }
 
                 if (this.#displayUncertainties) {
-                    console.log(g.select(`line[data-uncertainty='top']`))
                     g.selectAll('g.uncertainty').each(function(d) {
                         // console.log(d, this)
                         let uncertaintyGroup = d3.select(this)
@@ -2384,22 +3271,7 @@ export class LineGraph {
             //reinitialize all the nAxis variables to accomodate the removed bars, and update it
             this.initNScale(false);
 
-            let nAxisOptions = {};
-            let cAxisOptions = {};
-            let sAxisOptions = {};
-            if (this.#gridlines) {
-                const gridHeight = this.#height - this.#margins.b - this.#margins.t;
-                const gridWidth = this.#width - this.#margins.l - this.#margins.r;
-                const gridlineLength = -gridWidth
-
-                nAxisOptions["tickSizeInner"] = gridlineLength
-                nAxisOptions["tickPadding"] = 10
-            }
-            if (this.#cAxisTickSkip > 0) {
-                cAxisOptions['tickValues'] = this.#cScale.domain().filter((d, i) => i % this.#cAxisTickSkip === 0)
-            }
-
-            this.initAxes(cAxisOptions, nAxisOptions, sAxisOptions);
+            this.initAxes();
             this.#updateAxes();
 
             // //update local reference to the nScale
@@ -2409,47 +3281,64 @@ export class LineGraph {
         let isolated = false;
         let categoriesBeforeCollapse = []
 
-        //line listeners
-        this.#lineGroup.selectAll('.line-group').on('click', function(e, d) {
+        let lineClicked = (node) => {
+            console.log(node)
             //set what groups were there before isolating to the clicked line
             if (isolated == false)
                 categoriesBeforeCollapse = that.#findSelectedCategories(false);
+            
+            let last = false;
+            let selectedCategories = this.#findSelectedCategories(false);
+            if (selectedCategories.length <= 1) {
+                last = true;
+            }
 
-            let clickedGroup = this;
+            let clickedGroup = node;
             let allLines = that.#lineGroup.selectAll('.line-group')
 
             //loop through all lines
             allLines.each(function(d, i) {
                 let currSelection = d3.select(this);
                 let currDataCat = currSelection.attr('data-category');
+                if (last) {
+                    reverseFadeCenter(currDataCat)
+                }
                 //if not the one that was clicked
-                if (this != clickedGroup) {
+                else if (this != clickedGroup) {
                     //add hidden group back
                     if (isolated && categoriesBeforeCollapse.includes(currDataCat)) {
                         reverseFadeCenter(currDataCat)
-                        // updateNAxis()
-                        // addLine(null, currSelection)
                     }
                     //remove group
                     else {
                         fadeLegendCenter(currDataCat)
-                        // updateNAxis()
                         removeLine(null, currSelection)
                     }
                 }
             })
-            isolated = !isolated;
+            isolated = last ? false : !isolated;
             updateNAxis()
             updateSelectedLines()
-        })
+        }
 
-        //legend listeners
-        this.#legendGroup.selectAll('.legend-group').on('click', function(e, d) {
+        let legendClicked = node => {
             isolated = false;
-            let clickedG = d3.select(this);
+            let last = false;
+            let selectedCategories = this.#findSelectedCategories(false);
+            if (selectedCategories.length <= 1) {
+                last = true;
+            }
+            let clickedG = d3.select(node);
             let dataCat = clickedG.attr('data-category');
             //remove group
-            if (clickedG.classed('selected')) {
+            if (clickedG.classed('selected') && last){
+                this.#legendGroup.selectAll('.legend-group').each(function(d){
+                    reverseFadeCenter(null, d3.select(this)) //clickedG.attr('data-category')
+                })
+                updateNAxis()
+                updateSelectedLines()
+            }
+            else if (clickedG.classed('selected') && !last) {
                 fadeLegendCenter(null, clickedG)
                 updateNAxis()
                 removeLine(dataCat)
@@ -2462,54 +3351,80 @@ export class LineGraph {
                 // addLine(dataCat)
                 updateSelectedLines()
             }
+        }
+
+        //line listeners
+        this.#lineGroup.selectAll('.line-group').on('click', function(e, d) {
+            lineClicked(this);
+        })
+
+        //legend listeners
+        this.#legendGroup.selectAll('.legend-group').on('click', function(e, d) {
+            if (that.#legendInteractionType == "toggle") {
+                legendClicked(this);
+            } else {
+                let dataCat = d3.select(this).attr('data-category')
+                lineClicked(that.#lineGroup.select(`g[data-category='${dataCat}']`).node());
+            }
         })
 
     }
     #addHoverFadeout() {
         let that = this;
-        
+
         //mouseover
         let fadeOut = (selection) => {
             let selectedLines = that.#findSelectedCategories(false);
-            
+
             let targetCategory = selection.attr('data-category');
-            
+
             let selectorArray = [];
+            let htmlSelectorArray = [];
             // let legendSelectorArray = [];
             selectedLines.map(el => {
-              if (el != targetCategory){
-                selectorArray.push(`g[data-category='${el}']`);
-                // legendSelectorArray.push(`circle.${el},text.${el}`)
-              }
+                if (el != targetCategory) {
+                    selectorArray.push(`g[data-category='${el}']`);
+                    htmlSelectorArray.push(`li.${el}`)
+                    // legendSelectorArray.push(`circle.${el},text.${el}`)
+                }
             })
-            
-            if (selectorArray.length != 0){
+
+            if (selectorArray.length != 0) {
                 let groupSelector = selectorArray.join(",");
                 let lineGroups = this.#lineGroup.selectAll(groupSelector)
                 let legendGroups = this.#legendGroup.selectAll(groupSelector);
-                
+
                 lineGroups
                     .attr('opacity', 0.3)
                 legendGroups
                     .attr('opacity', 0.3)
+
+                if (this.#htmlLegend) {
+                    let htmlSelector = htmlSelectorArray.join(',')
+                    this.#htmlLegend.selectAll(htmlSelector).style('opacity', 0.3)
+                }
             }
         }
-        
+
         //mouseout
         let fadeIn = (selection) => {
             let selectedLines = that.#findSelectedCategories(false);
             let targetCategory = selection.attr('data-category');
-            
+
             let groupSelector = selectedLines.map(el => `g[data-category='${el}']`).join(",");
+            let htmlSelector = selectedLines.map(el => `li.${el}`).join(",");
             // let groupSelector = selectorArray.join(",");
-            
+
             let lineGroups = this.#lineGroup.selectAll(groupSelector)
             let legendGroups = this.#legendGroup.selectAll(groupSelector);
-            
+
             lineGroups
                 .attr('opacity', 1)
             legendGroups
                 .attr('opacity', 1)
+            if (this.#htmlLegend) {
+                this.#htmlLegend.selectAll(htmlSelector).style('opacity', 1)
+            }
         }
 
         this.#lineGroup.selectAll('.line-group')
@@ -2525,6 +3440,24 @@ export class LineGraph {
             .on('focusout', function(d) {
                 fadeIn(d3.select(this))
             })
+
+        let points = this.#lineGroup.selectAll('path.point')
+        if (!points.empty()) {
+            points
+                .on('mouseover', function(d) {
+                    fadeOut(d3.select(this.parentNode))
+                })
+                .on('focus', function(d) {
+                    fadeOut(d3.select(this.parentNode))
+                })
+                .on('mouseout', function(d) {
+                    fadeIn(d3.select(this.parentNode))
+                })
+                .on('focusout', function(d) {
+                    fadeIn(d3.select(this.parentNode))
+                })
+        }
+
 
         this.#legendGroup.selectAll('.legend-group')
             .on('mouseover', function(d) {
@@ -2543,24 +3476,48 @@ export class LineGraph {
                 const isContainer = e.target.id == container.attr('id');
                 //find which legend values are toggled on or off
                 let selectedCategories = this.#findSelectedCategories(false);
+                //selected linegroups
                 let selectedChildren = lines.selectAll(".line-group").filter(function(d) {
                     return selectedCategories.includes(d3.select(this).attr('data-category'))
                 })
-                // console.log('sc', selectedChildren)
-                // console.log(e)
+                let selectedPoints = selectedChildren.selectAll('path.point');
+
                 let targetSelection = d3.select(e.target);
 
                 if (e.key == 'Enter') {
                     //begin inner tabbing between regions
                     // console.log(isContainer)
+
+                    let lineArr = Array.from(selectedChildren._groups[0])
+                    let lineIndex = lineArr.indexOf(e.target)
+
+                    let pointArr = [];
+                    selectedPoints._groups.map(el => {
+                        Array.from(el).map(node => {
+                            pointArr.push(node)
+                        })
+                    })
+                    let pointIndex = pointArr.indexOf(e.target)
+
                     if (isContainer) {
 
                         if (!selectedChildren.empty()) {
-                            // console.log(selectedChildren.node())
                             selectedChildren
                                 .attr('tabindex', 0);
                             selectedChildren.node().focus(); //first child
                         }
+                    }
+                    //means we've hit enter on a line-group
+                    else if (lineIndex !== -1) {
+                        // console.log('enter line-group')
+                        //move focus to point
+                        let subPoints = d3.select(lineArr[lineIndex]).selectAll('path.point')
+                        // console.log(subPoints)
+                        subPoints.node().focus()
+                        subPoints.attr('tabindex', 0);
+                    }
+                    else if (pointIndex !== -1) {
+                        // console.log('enter path.point')
                     }
                     else {
                         let selection = d3.select(e.target)
@@ -2573,21 +3530,39 @@ export class LineGraph {
                     container.node().focus();
                 }
                 else if (e.key == "Tab") {
-                    // console.log(e)
-
-                    // console.log("tablayers", barArrOfArr)
                     let lineArr = Array.from(selectedChildren._groups[0])
+                    let lineIndex = lineArr.indexOf(e.target)
 
-                    let index = lineArr.indexOf(e.target)
+                    let pointArr = [];
+                    selectedPoints._groups.map(el => {
+                        Array.from(el).map(node => {
+                            pointArr.push(node)
+                        })
+                    })
+                    let pointIndex = pointArr.indexOf(e.target)
 
                     //this chunk controls the tab indexing when moving between group and rect, need to extend between group layers
-                    if (index != -1) {
-                        //if leaving all the bargroups in either min/max, turn off the bargroups
-                        if (!e.shiftKey && index == lineArr.length - 1) {
+                    if (lineIndex != -1) {
+                        //if on a line-group, disable point tabbing
+                        selectedPoints.attr('tabindex', -1)
+                        //if leaving all the line-groups in either min/max, turn off the line-groups
+                        if (!e.shiftKey && lineIndex == lineArr.length - 1) {
                             selectedChildren.attr('tabindex', -1)
+                            selectedPoints.attr('tabindex', -1)
                         }
-                        else if (e.shiftKey && index == 0) {
+                        else if (e.shiftKey && lineIndex == 0) {
                             selectedChildren.attr('tabindex', -1)
+                            selectedPoints.attr('tabindex', -1)
+                        }
+                    }
+                    else if (pointIndex != -1) {
+                        if (!e.shiftKey && pointIndex == pointArr.length - 1) {
+                            // selectedChildren.attr('tabindex', -1)
+                            selectedPoints.attr('tabindex', -1)
+                        }
+                        else if (e.shiftKey && pointIndex == 0) {
+                            // selectedChildren.attr('tabindex', -1)
+                            selectedPoints.attr('tabindex', -1)
                         }
                     }
                 }
@@ -2598,12 +3573,94 @@ export class LineGraph {
                 let selectedChildren = lines.selectAll(".line-group").filter(function(d) {
                     return selectedCategories.includes(d3.select(this).attr('data-category'))
                 })
-                let lineArr = Array.from(selectedChildren._groups[0])
+                let selectedPoints = selectedChildren.selectAll('path.point');
 
-                if (!lineArr.includes(e.relatedTarget)) {
+                let lineArr = Array.from(selectedChildren._groups[0])
+                // let pointArr = Array.from(selectedPoints._groups[0])
+                let pointArr = [];
+                selectedPoints._groups.map(el => {
+                    Array.from(el).map(node => {
+                        pointArr.push(node)
+                    })
+                })
+
+                let jointGroups = lineArr //line groups
+                    .concat(Array.from(pointArr)) //points
+
+                if (!jointGroups.includes(e.relatedTarget)) {
                     selectedChildren.attr('tabindex', -1)
+                    selectedPoints.attr('tabindex', -1)
                 }
             })
+    }
+    #renderTooltips(selection) {
+        const data = this.#data;
+
+        // console.log('tooltipSelection', selection)
+
+        const getToolTipPos = (pageX, pageY, tooltipWidth) => {
+            const tooCloseToRight = (pageX + 100 + tooltipWidth) > window.innerWidth
+            const leftPos = tooCloseToRight ? (pageX - 10 - tooltipWidth) : (pageX + 10)
+            return {
+                left: `${leftPos}px`,
+                top: `${pageY - 10}px`
+            }
+        }
+
+        const tooltip = this.#wrapper.select(".tooltip").empty() ?
+            this.#wrapper
+            .append('div')
+            .attr('class', 'tooltip')
+            .attr('opacity', 0) :
+            this.#wrapper.select(".tooltip")
+        selection
+            .on('mouseenter', (e, d) => {
+                let html = "";
+
+                let key = d[this.#categoryKey]
+                let colour = this.#colourScale(key)
+                let keyString = "";
+                if (d[this.#categoryKey]) {
+                    keyString = `${key}${this.#isFrench ? " : " : ": "}`;
+                }
+
+
+                if (this.#tooltipFunction) {
+                    html = this.#tooltipFunction(d, colour);
+                }
+                else {
+                    let spanAttr = `style="border-left:5px solid ${colour}; padding-left:3px; display:block"`;
+                    // html += `` + this.#getDisplayValue(this.#data, d);
+                    html += `<span ${spanAttr}>` + keyString + d3.format(`,.${this.#decimalPlaces}f`)(d[this.#nKey]);
+                    html += '</span>';
+                }
+
+                tooltip.html(html)
+                    .style('opacity', 1)
+                    .style("display", "block")
+            })
+            .on('mouseleave', function(e, d) {
+                tooltip
+                    .style('opacity', 0)
+                    .style("display", "none")
+            })
+            .on('mousemove', function(e, d) {
+                const tooltipEl = tooltip.node()
+                const tooltipWidth = tooltipEl.offsetWidth
+                const { left, top } = getToolTipPos(e.clientX, e.clientY, tooltipWidth)
+
+                tooltip
+                    .style("transform", `translateX(25px)`)
+                    .style("left", `${(e.clientX)}px`)
+                    .style("top", `${(e.clientY)}px`)
+                // .style("left", left)
+                // .style("top", top)
+            })
+        window.addEventListener('touchstart', function(e, d) {
+            tooltip
+                .style('opacity', 0)
+                .style("display", "none")
+        })
     }
     #wrap(text, width) {
         let splitRegex = /\s+/;
@@ -2630,7 +3687,6 @@ export class LineGraph {
                 line.push(word)
                 let lineJoin = line.join(" ")
                 tspan.text(lineJoin) // make array a sentence based on last split. If only one word in line array, then stays one word
-
                 //if sentence is now too big for width, you've added too many words / word itself is too large. Modify to be under the width then render the tspan
                 if (tspan.node().getComputedTextLength() > width) {
 
@@ -2673,13 +3729,16 @@ export class LineGraph {
         });
     }
     #centerTSpans(text) {
+        // console.log('centerTSpans', text)
         text.each(function() {
             let text = d3.select(this)
             let tspans = text.selectAll('tspan')
-            let bounds = this.getBBox()
-            let fontSize = parseFloat(window.getComputedStyle(tspans.node(), null)["fontSize"]);
-
-            text.attr("transform", `translate(0,${-bounds.height/2 + fontSize})`)
+            // console.log(tspans.size())
+            if (tspans.size() > 1) {
+                let bounds = this.getBBox()
+                let fontSize = parseFloat(window.getComputedStyle(tspans.node(), null)["fontSize"]);
+                text.attr("transform", `translate(0,${-bounds.height/2 + fontSize})`)
+            }
         })
     }
     #round(number) {
@@ -2711,22 +3770,49 @@ export class LineGraph {
 
 
         tableDetails.append("summary").text(this.#tableSummary)
+
+        // visual caption
+        if (this.#tableCaption && this.#captionAbove)
+            tableDetails.append('p')
+            .attr('aria-hidden', true)
+            .attr('class', 'caption')
+            .text(this.#tableCaption)
+
         const tableContainer = tableDetails.append("div").attr("class", "table-responsive")
         const table = tableContainer.append("table")
             // .attr('id', tableID)
             .attr("class", "wb-table table table-bordered table-striped table-hover")
 
-        if (this.#tableCaption)
-            table.append('caption').text(this.#tableCaption)
+        if (this.#tableCaption) {
+            let caption = table.append('caption')
+                .text(this.#tableCaption)
+
+            caption.classed('wb-inv', this.#captionAbove)
+        }
+
         const tr = table.append('thead').append('tr').attr('class', 'bg-primary')
         // let tableArr = this.#data.columns;
-        let tableArr = [this.#cKey, this.#categoryKey, this.#nKey]
-        if (this.#displayUncertainties) {
-            tableArr.push(this.#upperUncertainty)
-            tableArr.push(this.#lowerUncertainty)
+        let tableArr;
+        if (this.#tableColumns) {
+            tableArr = this.#tableColumns;
         }
-        // tableArr.push(this.#cKey)
-        // tableArr = tableArr.concat(this.#categories)
+        else {
+            tableArr = [this.#cKey]
+
+            if (this.#categoryKey) {
+
+                tableArr.push(this.#categoryKey)
+            }
+
+            tableArr.push(this.#nKey);
+
+            if (this.#displayUncertainties) {
+                tableArr.push(this.#upperUncertainty)
+                tableArr.push(this.#lowerUncertainty)
+            }
+            // tableArr.push(this.#cKey)
+            // tableArr = tableArr.concat(this.#categories)
+        }
 
         tableArr.map(el => {
             tr.append('th')
@@ -2736,62 +3822,103 @@ export class LineGraph {
                 })
         })
 
+        let language = d3.select('html').attr('lang');
+
         const tbody = table.append("tbody")
 
         this.#data.map(row => {
             let tr = tbody.append("tr")
+                .datum(row)
 
             tableArr.map(el => {
-                tr.append('td').text(() => {
-                    let text = row[el]
-                    if (!isNaN(text)) {
-                        let value = parseFloat(text)
-                        value = this.#round(value)
-                        // if (this.#decimalType == "fixed") {
-                        //     value = value.toFixed(this.#decimalPlaces)
-                        // }
-                        return value;
-                    }
+                let td = tr.append('td')
+                td
+                    .attr('data-sort', () => {
+                        let text = row[el]
+                        if (this.#tableDataSortFunction) {
+                            return this.#tableDataSortFunction(text, row, el, td)
+                        }
+                        let number = parseFloat(text)
+                        if (!isNaN(number)) {
+                            return number
+                        }
+                    })
+                td
+                    .html(() => {
+                        let text = row[el]
+                        if (this.#tableCellFunction) {
+                            text = this.#tableCellFunction(text, row, el)
+                        }
+                        else if (!isNaN(text) && el === this.#nKey) {
+                            let value = parseFloat(text)
+                            value = this.#round(value)
+                            if (this.#decimalType == "fixed" && !isNaN(this.#decimalPlaces)) {
+                                // value = value.toFixed(this.#decimalPlaces)
+                                value = d3.format(`,.${this.#decimalPlaces}f`)(value)
+                            }
+                            else {
+                                value = d3.format(',')(value);
+                            }
 
-                    return text
-                })
+                            return language == 'fr' ? (value + "").replace('.', ',') : value;
+                        }
+
+                        return text
+                    })
             })
+            if (this.#tableRowFunction) {
+                this.#tableRowFunction(tr, row)
+            }
         })
 
-        let language = d3.select('html').attr('lang');
-        if (language == 'en') {
-            $(table.node()).DataTable();
+        let tableOrder;
+        if (this.#tableOrder) {
+            tableOrder = this.#tableOrder;
         }
         else {
-            $(table.node()).DataTable({
-                "language": {
-                    "sProcessing": "Traitement en cours...",
-                    "sSearch": "Rechercher&nbsp;:",
-                    "sLengthMenu": "Afficher _MENU_ &eacute;l&eacute;ments",
-                    "sInfo": "Affichage de l'&eacute;lement _START_ &agrave; _END_ sur _TOTAL_ &eacute;l&eacute;ments",
-                    "sInfoEmpty": "Affichage de l'&eacute;lement 0 &agrave; 0 sur 0 &eacute;l&eacute;ments",
-                    "sInfoFiltered": "(filtr&eacute; de _MAX_ &eacute;l&eacute;ments au total)",
-                    "sInfoPostFix": "",
-                    "sLoadingRecords": "Chargement en cours...",
-                    "sZeroRecords": "Aucun &eacute;l&eacute;ment &agrave; afficher",
-                    "sEmptyTable": "Aucune donn&eacute;e disponible dans le tableau",
-                    "oPaginate": {
-                        "sFirst": "Premier",
-                        "sPrevious": "Pr&eacute;c&eacute;dent",
-                        "sNext": "Suivant",
-                        "sLast": "Dernier"
+            // tableOrder = [];
+            tableOrder = [0, 'asc'];
+            // tableArr.map((el, i) => tableOrder.push([i, 'asc']))
+        }
+
+        if (this.#isDataTable) {
+            if (language == 'en') {
+                $(table.node()).DataTable({
+                    "order": tableOrder
+                });
+            }
+            else {
+                $(table.node()).DataTable({
+                    "order": tableOrder,
+                    "language": {
+                        "sProcessing": "Traitement en cours...",
+                        "sSearch": "Rechercher&nbsp;:",
+                        "sLengthMenu": "Afficher _MENU_ &eacute;l&eacute;ments",
+                        "sInfo": "Affichage des &eacute;l&eacute;ments _START_ &agrave; _END_ sur _TOTAL_ &eacute;l&eacute;ments",
+                        "sInfoEmpty": "Affichage des &eacute;l&eacute;ments 0 &agrave; 0 sur 0 &eacute;l&eacute;ments",
+                        "sInfoFiltered": "(filtr&eacute; de _MAX_ &eacute;l&eacute;ments au total)",
+                        "sInfoPostFix": "",
+                        "sLoadingRecords": "Chargement en cours...",
+                        "sZeroRecords": "Aucun &eacute;l&eacute;ment &agrave; afficher",
+                        "sEmptyTable": "Aucune donn&eacute;e disponible dans le tableau",
+                        "oPaginate": {
+                            "sFirst": "Premier",
+                            "sPrevious": "Pr&eacute;c&eacute;dent",
+                            "sNext": "Suivant",
+                            "sLast": "Dernier"
+                        },
+                        "oAria": {
+                            "sSortAscending": ": activer pour trier la colonne par ordre croissant",
+                            "sSortDescending": ": activer pour trier la colonne par ordre d&eacute;croissant"
+                        }
                     },
-                    "oAria": {
-                        "sSortAscending": ": activer pour trier la colonne par ordre croissant",
-                        "sSortDescending": ": activer pour trier la colonne par ordre d&eacute;croissant"
-                    }
-                },
-            });
-            table.on('click', 'th', function() {
-                let tableID = table.attr('id');
-                $("#" + table.attr('id') + " th").addClass("sorting")
-                //$(this).removeClass("sorting")
-            });
+                });
+                table.on('click', 'th', function() {
+                    let tableID = table.attr('id');
+                    $("#" + table.attr('id') + " th").addClass("sorting")
+                    //$(this).removeClass("sorting")
+                });
+            }
         }
     }
     //#endregion

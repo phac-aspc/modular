@@ -14,6 +14,9 @@ export class Map {
     #regionName = "PRENAME";
     #markerRegionId = "Province";
 
+    //
+    #hasRendered = false;
+
     //toggles
     #interactive = false;
     #displayValues = false;
@@ -25,6 +28,11 @@ export class Map {
     #zoomable = false;
     #SINotation = false;
     #legendGradient = false;
+    #recalculateLegendIntervals = false;
+
+    #legendGradientScale;
+
+    #autoTabClick = true;
 
     #numberSeperator = ",";
     #numberFormat;
@@ -34,11 +42,19 @@ export class Map {
     #canadaValue;
     #canadaRadius;
     #canadaPosition = [225, 75];
+    #canadaText = "Canada";
 
     //callbacks
     #callbackClick;
     #callbackHover;
     #callbackZoom;
+    #callbackFocus;
+
+    //custom interaction types in highlight
+    #clickInteractionType = 'click.highlight';
+    #mouseoverInteractionType = 'mouseover';
+    #mouseoutInteractionType = 'mouseout';
+
 
     //formatters
     #tooltipFunction;
@@ -64,7 +80,7 @@ export class Map {
     #suppressedLabel = 'suppr.'
     #notApplicableText = "Not available"
     #notApplicableLabel = 'n/a';
-    
+
     #customLegendTextSeries;
 
     //map
@@ -77,8 +93,6 @@ export class Map {
     #currentZoomScale;
     #currentZoomTransform;
 
-
-
     #transitionDuration = 1000;
 
     #mapData; //to draw the map
@@ -89,7 +103,6 @@ export class Map {
     #markerOpacity = 0.5;
     #markerColour = 'black';
     #markerZoomScaler = 0.5;
-
 
     #width = 900;
     #height = 700;
@@ -139,7 +152,7 @@ export class Map {
         "35": "ON"
     };
 
-    //Chain methods
+    //region Chain methods
     wrapper(input) {
         if (arguments.length === 0) {
             return this.#wrapper;
@@ -191,6 +204,15 @@ export class Map {
         }
         else {
             this.#xMap = input
+            return this;
+        }
+    }
+    yMap(input) {
+        if (arguments.length === 0) {
+            return this.#yMap;
+        }
+        else {
+            this.#yMap = input
             return this;
         }
     }
@@ -388,6 +410,15 @@ export class Map {
             return this;
         }
     }
+    canadaText(input) {
+        if (arguments.length === 0) {
+            return this.#canadaText;
+        }
+        else {
+            this.#canadaText = input
+            return this;
+        }
+    }
     canadaRadius(input) {
         if (arguments.length === 0) {
             return this.#canadaRadius;
@@ -432,7 +463,7 @@ export class Map {
             return this.#legendIntervals;
         }
         else {
-            const nonEmptyArray = (typeof input == typeof []) 
+            const nonEmptyArray = (typeof input == typeof [])
             // &&
             //     (input.length == 4);
             let allInts = true;
@@ -750,6 +781,22 @@ export class Map {
             }
         }
     }
+    notApplicableLabel(input) {
+        if (arguments.length === 0) {
+            return this.#notApplicableLabel;
+        }
+        else {
+            const validString = (typeof input == typeof 'abc') && input;
+
+            if (validString) {
+                this.#notApplicableLabel = input
+                return this;
+            }
+            else {
+                console.error('notApplicableLabel must be a non-empty string');
+            }
+        }
+    }
     decimalPlaces(input) {
         if (arguments.length === 0) {
             return this.#decimalPlaces;
@@ -958,6 +1005,43 @@ export class Map {
             return this;
         }
     }
+    callbackFocus(input) {
+        if (arguments.length === 0) {
+            return this.#callbackFocus;
+        }
+        else {
+            this.#callbackFocus = input
+            return this;
+        }
+    }
+
+    clickInteractionType(input) {
+        if (arguments.length === 0) {
+            return this.#clickInteractionType;
+        }
+        else {
+            this.#clickInteractionType = input;
+            return this;
+        }
+    }
+    mouseoverInteractionType(input) {
+        if (arguments.length === 0) {
+            return this.#mouseoverInteractionType;
+        }
+        else {
+            this.#mouseoverInteractionType = input;
+            return this;
+        }
+    }
+    mouseoutInteractionType(input) {
+        if (arguments.length === 0) {
+            return this.#mouseoutInteractionType;
+        }
+        else {
+            this.#mouseoutInteractionType = input;
+            return this;
+        }
+    }
 
     //formatters
     tooltipFunction(input) {
@@ -1056,6 +1140,50 @@ export class Map {
             }
             else {
                 console.error('notApplicable must be a boolean');
+            }
+        }
+    }
+    notApplicableText(input) {
+        /*
+        Parameters 
+        ----------------
+        inputToggle (type: bool)
+          - True to make the legend display the notApplicable.
+        */
+        if (arguments.length === 0) {
+            return this.#notApplicableText;
+        }
+        else {
+            const validString = (typeof input == typeof 'abc') && input;
+
+            if (validString) {
+                this.#notApplicableText = input;
+                return this;
+            }
+            else {
+                console.error('notApplicableText must be a non-empty string');
+            }
+        }
+    }
+    suppressedText(input) {
+        /*
+        Parameters 
+        ----------------
+        inputToggle (type: bool)
+          - True to make the legend display the notApplicable.
+        */
+        if (arguments.length === 0) {
+            return this.#suppressedText;
+        }
+        else {
+            const validString = (typeof input == typeof 'abc') && input;
+
+            if (validString) {
+                this.#suppressedText = input;
+                return this;
+            }
+            else {
+                console.error('suppressedText must be a non-empty string');
             }
         }
     }
@@ -1191,8 +1319,62 @@ export class Map {
             }
         }
     }
+    autoTabClick(input) {
+        /*
+        Parameters 
+        ----------------
+        inputToggle (type: bool)
+          - True to make the map act like it was clicked instantly on tabbing.
+        */
+        if (arguments.length === 0) {
+            return this.#autoTabClick;
+        }
+        else {
+            const validBool = (typeof input == typeof true);
 
-    //PUBLIC
+            if (validBool) {
+                this.#autoTabClick = input;
+                return this;
+            }
+            else {
+                console.error('autoTabClick must be a boolean');
+            }
+        }
+    }
+    recalculateLegendIntervals(input) {
+        /*
+        Parameters 
+        ----------------
+        inputToggle (type: bool)
+          - True to recalculate the legend intervals based on data everytime, this will overwrite manually set legendIntervals though.
+        */
+        if (arguments.length === 0) {
+            return this.#recalculateLegendIntervals;
+        }
+        else {
+            const validBool = (typeof input == typeof true);
+
+            if (validBool) {
+                this.#recalculateLegendIntervals = input;
+                return this;
+            }
+            else {
+                console.error('recalculateLegendIntervals must be a boolean');
+            }
+        }
+    }
+    hasRendered(input) {
+        if (arguments.length === 0) {
+            return this.#hasRendered;
+        }
+        else {
+            this.#hasRendered = input
+            return this;
+        }
+    }
+    //endregion
+
+    //region PUBLIC
     init() {
         this.#initProjection();
         this.#initPath();
@@ -1213,7 +1395,7 @@ export class Map {
             this.#renderLegend();
         }
         this.#renderMap();
-        if (this.#data && this.#displayValues) {
+        if (this.#data) {
             this.#renderRegionValues();
         }
         if (this.#markerData) {
@@ -1232,6 +1414,8 @@ export class Map {
         if (this.#zoomable)
             this.#zoom();
 
+        this.#hasRendered = true;
+
         return this;
     }
 
@@ -1243,18 +1427,29 @@ export class Map {
         const minRadius = this.#minRadius;
 
         const regionId = this.#regionId;
+        
+        
+
+        //#region updateLegend
+        if (this.#data) {
+            this.#renderLegend();
+        }
+        //#endregion
 
         //#region updateRegionValues
         this.#container.selectAll(".region")
             .transition()
             .duration(this.#transitionDuration)
             .style("fill", d => {
-                return this.#getRegionColour(this.#data[d.properties[regionId]]);
+                return this.getRegionColour(this.#data[d.properties[regionId]]);
             })
 
         let regionValues = this.#container.selectAll(".regionValue")
+            .transition()
+            .duration(this.#transitionDuration)
+            .attr('opacity', this.#displayValues ? 1 : 0)
 
-        let circles = regionValues
+        let circles = this.#container.selectAll(".regionValue")
             .selectAll("circle")
             .transition()
             .duration(this.#transitionDuration)
@@ -1265,7 +1460,7 @@ export class Map {
             })
 
 
-        let text = regionValues
+        let text = this.#container.selectAll(".regionValue")
             .selectAll('text')
             .transition()
             .duration(this.#transitionDuration)
@@ -1278,9 +1473,9 @@ export class Map {
                     const i = d3.interpolate(oldVal, newVal);
                     return function(t) {
                         if (newVal % 1 == 0)
-                            selection.text(that.#formatNumber(Math.round(i(t))));
+                            selection.text(that.#formatNumber(Math.round(i(t)), d));
                         else
-                            selection.text(that.#formatNumber(that.#round(i(t))));
+                            selection.text(that.#formatNumber(that.#round(i(t)), d));
                     };
                 }
                 else {
@@ -1299,7 +1494,7 @@ export class Map {
         if (this.#canadaBubble) {
             let canadaValue = this.#calculateCanadaValue();
             //configure the display text
-            let textVal = this.#formatNumber(canadaValue) + (this.#percent ? '%' : '')
+            let textVal = this.#formatNumber(canadaValue)
 
             let canadaCircle = this.#canadaGroup.select("circle.canadaCircle")
             let canadaCircleText = this.#canadaGroup.select("text.canadaCircleText")
@@ -1307,22 +1502,26 @@ export class Map {
                 .duration(this.#transitionDuration)
                 .tween("text", function(d) {
                     var selection = d3.select(this);
-                    var oldVal = parseFloat(selection.text().replaceAll('%', '').replaceAll(that.#numberSeperator, ''));
-                    // console.log(oldVal)
+                    let preParse = selection.text().replaceAll('%', '').replaceAll(that.#numberSeperator, '').replaceAll("−", "-")
+                    // console.log("preParse", preParse)
+                    var oldVal = parseFloat(preParse);
+                    // console.log(oldVal, parseFloat("-9"), parseFloat("−9"))
                     let newVal = canadaValue
                     if (!isNaN(oldVal) && !isNaN(newVal)) {
-                    const i = d3.interpolate(oldVal, newVal);
-                    return function(t) {
-                        if (newVal % 1 == 0)
-                            selection.text(that.#formatNumber(Math.round(i(t))));
-                        else
-                            selection.text(that.#formatNumber(that.#round(i(t))));
-                    };
-                    } else {
+                        const i = d3.interpolate(oldVal, newVal);
+                        return function(t) {
+                            if (newVal % 1 == 0)
+                                selection.text(that.#formatNumber(Math.round(i(t))));
+                            else
+                                selection.text(that.#formatNumber(that.#round(i(t))));
+                        };
+                    }
+                    else {
+                        // console.log('NaN', oldVal, newVal)
                         selection.text(newVal)
                     }
                 })
-
+            // console.log('canadaTextValUpdate', textVal)
             let canadaRadius = this.#calculateCanadaRadius(canadaCircleText, textVal)
 
             canadaCircle
@@ -1345,16 +1544,40 @@ export class Map {
             this.#renderMarkers(this.#invisGroup, true)
         }
         //#endregion
+        
+        //overwrite listeners
+        if (this.#interactive) {
+            this.#highlightRegion(this.#invisGroup.selectAll(".region"));
+        }
+        if (this.#tooltips) {
+            this.#renderTooltips(this.#invisGroup.selectAll(".region"));
+        }
+        if (this.#interactive) {
+            this.#highlightRegion(this.#rvGroup.selectAll(".regionValue"));
+        }
+        if (this.#tooltips) {
+            this.#renderTooltips(this.#rvGroup.selectAll(".regionValue"));
+        }
+        
         return this;
     }
+    
+    magic() {
+        this.init()
+    
+        this.#hasRendered ? this.updateValues(this.#data) : this.render()
+        
+        return this
+    }
+    //endregion
 
-    //PRIVATE
+    //region PRIVATE
     #parseNumber(value) {
 
     }
-    #formatNumber(num) {
+    #formatNumber(num, d) {
         if (this.#numberFormat) {
-            return this.#numberFormat(num)
+            return this.#numberFormat(num, d)
         }
         return this.#defaultNumberFormat(this.#round(num)).replaceAll(',', this.#numberSeperator) + (this.#percent ? '%' : '')
     }
@@ -1370,8 +1593,7 @@ export class Map {
             return this.#notApplicableLabel;
         }
         else {
-            return this.#formatNumber(data[d.properties[this.#regionId]])
-            // return this.#numberFormat(this.#round(data[d.properties[this.#regionId]])).replaceAll(',', this.#numberSeperator) + (this.#percent ? '%' : '')
+            return this.#formatNumber(data[d.properties[this.#regionId]], d)
         }
     }
     #initProjection() {
@@ -1398,28 +1620,41 @@ export class Map {
     }
     #initPtGroup() {
         //create container for pt paths
-        this.#ptGroup = this.#container.append('g')
-            .attr('class', 'ptGroup')
+        this.#ptGroup = this.#container.select('.ptGroup').empty() 
+            ? this.#container
+                .append('g')
+                .attr('class', 'ptGroup')
+            : this.#container.select('.ptGroup')
     }
     #initRvGroup() {
         //create container for region value annotation over the map
-        this.#rvGroup = this.#container.append('g')
-            .attr('class', 'rvGroup')
+        this.#rvGroup = this.#container.select('.rvGroup').empty() 
+            ? this.#container
+                .append('g')
+                .attr('class', 'rvGroup')
+            : this.#container.select('.rvGroup')
     }
     #initMarkerGroup() {
-        this.#markerGroup = this.#container.append('g')
-            .attr('class', 'markerGroup')
+        this.#markerGroup = this.#container.select('.markerGroup').empty() 
+            ? this.#container
+                .append('g')
+                .attr('class', 'markerGroup')
+            : this.#container.select('.markerGroup')
     }
     #initInvisGroup() {
         //create invisible interaction layer that will overlay the map
-        this.#invisGroup = this.#container.append('g')
-            .attr('class', 'invisGroup')
-        // .attr('tabindex', 0)
+        this.#invisGroup = this.#container.select('.invisGroup').empty() 
+            ? this.#container
+                .append('g')
+                .attr('class', 'invisGroup')
+            : this.#container.select('.invisGroup')
     }
     #initCanadaGroup() {
-        this.#canadaGroup = this.#container
-            .append("g")
-            .attr("class", "canadaGroup")
+        this.#canadaGroup = this.#container.select('.canadaGroup').empty() 
+            ? this.#container
+                .append('g')
+                .attr('class', 'canadaGroup')
+            : this.#container.select('.canadaGroup')
     }
     #initNumberFormat() {
         if (this.#SINotation) {
@@ -1432,7 +1667,7 @@ export class Map {
         }
     }
 
-    #getRegionColour(value) {
+    getRegionColour(value) {
         const legendValues = this.#legendValues;
 
         if (!isNaN(value))
@@ -1455,7 +1690,20 @@ export class Map {
             }
             else if (value >= legendValues[i].value) {
                 found = true;
+                if (this.#legendGradient) {
+                    return this.#legendGradientScale(value)
+                }
                 return legendValues[i].colour;
+            }
+            else {
+                if (this.#legendGradientScale) {
+                    let minVal = d3.min(this.#legendGradientScale.domain())
+
+                    if (value < minVal) {
+                        console.log(value, minVal)
+                        return this.#legendGradientScale(minVal)
+                    }
+                }
             }
         }
     }
@@ -1493,12 +1741,8 @@ export class Map {
             .attr("tabindex", d => -1)
             // .attr("focusable", "true")
             .attr("fill", (d, i) => {
-                // fake[d.properties[regionId]] = Math.floor(Math.random() * 10000)
-                // fake += `${d.properties[regionId]},reg1,${Math.floor(Math.random() * 15)},${Math.floor(Math.random() * 15)},${Math.floor(Math.random() * 15)}\n`;
-                // fake += `${d.properties[regionId]},reg2,${Math.floor(Math.random() * 15)},${Math.floor(Math.random() * 15)},${Math.floor(Math.random() * 15)}\n`;
-                // fake += `${d.properties[regionId]},reg3,${Math.floor(Math.random() * 15)},${Math.floor(Math.random() * 15)},${Math.floor(Math.random() * 15)}\n`;
                 if (this.#data) {
-                    return this.#getRegionColour(this.#data[d.properties[regionId]]);
+                    return this.getRegionColour(this.#data[d.properties[regionId]]);
                 }
                 else {
                     return this.#defaultColour;
@@ -1526,43 +1770,60 @@ export class Map {
 
         const callbackClick = this.#callbackClick;
         const callbackHover = this.#callbackHover;
+        const callbackFocus = this.#callbackFocus;
 
-        selection
-            .on('focus', function(e, d) {
-                // console.log('focus region')
-                let selection = d3.select(this)
-                let dataId = selection.attr('data-id')
+        if (this.#clickInteractionType) {
+            selection
+                .on(this.#clickInteractionType, function(e, d) {
+                    let selection = d3.select(this)
+                    let dataId = selection.attr('data-id')
 
-                if (callbackClick) {
-                    callbackClick(dataId)
-                }
-            })
-            .on('mouseover', function(e, d) {
-                let selection = d3.select(this)
-                let dataId = selection.attr('data-id')
+                    if (callbackClick) {
+                        callbackClick(dataId, d)
+                    }
+                })
+        }
+        if (this.#mouseoverInteractionType) {
+            selection
+                .on(this.#mouseoverInteractionType, function(e, d) {
+                    let selection = d3.select(this)
+                    let dataId = selection.attr('data-id')
 
-                let gs = ptGroup.select(`.region[data-id='${dataId}']`).raise()
-                gs.select('path')
-                    .attr('stroke-width', that.#calculateRegionBorderWidth(that.#borderHighlightWidth))
-                    .attr('stroke', borderHighlightColour)
-                    // .attr('stroke', 'purple')
-                    .attr('class', 'active')
+                    let gs = ptGroup.select(`.region[data-id='${dataId}']`).raise()
+                    gs.select('path')
+                        .attr('stroke-width', that.#calculateRegionBorderWidth(that.#borderHighlightWidth))
+                        .attr('stroke', borderHighlightColour)
+                        // .attr('stroke', 'purple')
+                        .attr('class', 'active')
 
-                if (callbackHover) {
-                    callbackHover(dataId)
-                }
-            })
-            .on('mouseout', function(e, d) {
-                let selection = d3.select(this)
-                let dataId = selection.attr('data-id')
+                    if (callbackHover) {
+                        callbackHover(dataId)
+                    }
+                })
+        }
+        if (this.#mouseoutInteractionType) {
+            selection
+                .on(this.#mouseoutInteractionType, function(e, d) {
+                    let selection = d3.select(this)
+                    let dataId = selection.attr('data-id')
 
-                ptGroup
-                    .selectAll(`.region[data-id='${dataId}']`)
-                    .select('path')
-                    .attr('stroke-width', that.#calculateRegionBorderWidth(that.#borderWidth))
-                    .attr('stroke', borderColour)
-                    .attr('class', null)
-            })
+                    ptGroup
+                        .selectAll(`.region[data-id='${dataId}']`)
+                        .select('path')
+                        .attr('stroke-width', that.#calculateRegionBorderWidth(that.#borderWidth))
+                        .attr('stroke', borderColour)
+                        .attr('class', null)
+                })
+        }
+        if (callbackFocus) {
+            selection
+                .on('focus.highlightRegion', function(e, d) {
+                    let selection = d3.select(this)
+                    let dataId = selection.attr('data-id')
+
+                    callbackFocus(dataId)
+                })
+        }
     }
     #calculateMarkerRadius() {
         if (this.#currentZoomScale) {
@@ -1593,13 +1854,14 @@ export class Map {
         const that = this
         let lastClicked;
 
-        that.#container.on('click.zoom', function() {
+        this.#container.on('click.zoomContainer', function() {
             reset()
         })
-        that.#canadaGroup.on('click.zoom', function() {
+        this.#canadaGroup.on('click.zoomCanada', function() {
             reset()
         })
-        let paths = that.#invisGroup.selectAll('path').on('click.zoom', clicked)
+        let paths = this.#invisGroup.selectAll('path')
+            .on('click.zoomPaths', clicked)
 
         let zoom = d3.zoom()
             // .extent([
@@ -1613,13 +1875,13 @@ export class Map {
             ])
             .on("zoom", zoomed)
 
-        that.#container.call(zoom);
-        that.#container.on("dblclick.zoom", null);
+        this.#container.call(zoom);
+        this.#container.on("dblclick.zoom", null);
 
 
         function reset() {
             // console.log('reset click')
-            paths.transition().style("fill", null);
+            // paths.transition().style("fill", null);
             that.#container.transition().duration(that.#transitionDuration).call(
                 zoom.transform,
                 d3.zoomIdentity,
@@ -1641,10 +1903,6 @@ export class Map {
                     [x0, y0],
                     [x1, y1]
                 ] = that.#path.bounds(d);
-                event.stopPropagation();
-                // event.preventDefault();
-
-
 
                 that.#container.transition().duration(that.#transitionDuration).call(
                     zoom.transform,
@@ -1655,14 +1913,13 @@ export class Map {
                     d3.pointer(event, that.#container.node())
                 );
 
-                event.target.focus({
-                    preventScroll: true
-                })
-
                 //add tabbing to the groups. This is blocked in setTabbing by event.stopPropagation(), but needed as it would reset() otherwise.
                 that.#invisGroup.selectAll('g').attr('tabindex', 0);
                 that.#canadaGroup.attr('tabindex', 0)
+                
                 // window.scrollTo(scrollX, scrollY);
+                
+                event.stopPropagation();
             }
         }
 
@@ -1735,22 +1992,35 @@ export class Map {
                                 // children
                                 canadaGroup
                                     ._groups[0][0].focus(); //first child
-                                d3.select(canadaGroup._groups[0][0]).dispatch('click');
+                                if (that.#autoTabClick) {
+                                    d3.select(canadaGroup._groups[0][0]).dispatch('click');
+                                }
                             }
                             else {
                                 children._groups[0][0].focus(); //first child
-                                d3.select(children._groups[0][0]).select('path').dispatch('click');
+                                if (that.#autoTabClick) {
+                                    d3.select(children._groups[0][0]).select('path').dispatch('click');
+                                }
                             }
 
                         }
                     }
-                    // //enter on a region, select marker inside
-                    else if (that.#markerData && targetSelection.attr('class') == 'region') {
+                    // //enter on a region
+                    else if (targetSelection.attr('class') == 'region') {
 
-                        let markers = targetSelection.selectAll('.marker')
-                        markers.attr('tabindex', 0)
+                        if (!that.#autoTabClick) {
+                            // console.log('enter, should be a click', targetSelection.select('path'))
+                            targetSelection.dispatch('click');
+                        }
 
-                        markers._groups[0][0].focus();
+                        //if it contains a marker, select it
+                        if (that.#markerData) {
+                            let markers = targetSelection.selectAll('.marker')
+                            markers.attr('tabindex', 0)
+
+                            markers._groups[0][0].focus();
+                        }
+
                     }
 
                 }
@@ -1794,7 +2064,7 @@ export class Map {
 
                         let parentIndex = regionArr.indexOf(e.target.parentNode);
                         //if next group exists, zoom to it
-                        if (parentIndex + 1 < regionArr.length) {
+                        if (parentIndex + 1 < regionArr.length && that.#autoTabClick) {
                             d3.select(regionArr[parentIndex + 1]).select('path').dispatch('click')
                         }
                         //else you left the container
@@ -1835,10 +2105,11 @@ export class Map {
                     //checks to zoom into the next tab object
                     if (!e.shiftKey && regionArr[index + 1] && index != -1) {
                         allMarkers.attr('tabindex', -1)
-                        d3.select(regionArr[index + 1]).select('path').dispatch('click')
-
+                        if (that.#autoTabClick) {
+                            d3.select(regionArr[index + 1]).select('path').dispatch('click')
+                        }
                     }
-                    else if (e.shiftKey && regionArr[index - 1]) {
+                    else if (e.shiftKey && regionArr[index - 1] && that.#autoTabClick) {
 
                         let path = d3.select(regionArr[index - 1]).select('path');
                         if (path.empty()) {
@@ -1851,7 +2122,6 @@ export class Map {
                             }
                         }
                         else {
-
                             //zoom in to the next path that the tab goes to
                             path.dispatch('click')
                         }
@@ -1893,8 +2163,8 @@ export class Map {
         const regionId = this.#regionId;
         const regionName = this.#regionName;
         const data = this.#data;
-        
-        console.log('tooltipSelection', selection)
+
+        // console.log('tooltipSelection', selection)
 
         const tooltip = this.#wrapper.select(".tooltip").empty() ?
             this.#wrapper
@@ -1906,27 +2176,28 @@ export class Map {
             .on('mouseenter', (e, d) => {
                 let html;
                 // console.log(e, d, regionId, this.#data)
-                
+
                 let myRegionId;
                 // if (typeof d === 'object') {
-                    myRegionId = this.#data[d.properties[regionId]];
+                myRegionId = this.#data[d.properties[regionId]];
                 // } else {
                 //     myRegionId = d;
                 // }
-                
-                let colour = this.#data ? this.#getRegionColour(myRegionId) : this.#defaultColour;
-                if (this.#tooltipFunction){
+
+                let colour = this.#data ? this.getRegionColour(myRegionId) : this.#defaultColour;
+                if (this.#tooltipFunction) {
                     html = this.#tooltipFunction(d, colour);
-                } else {
-                    
+                }
+                else {
+
                     let spanAttr = `style="border-left:5px solid ${colour}; padding-left:3px; display:block"`;
                     html = `<span ${spanAttr}>` + d.properties[regionName] + '<br />';
-    
-    
+
+
                     html += `` + this.#getDisplayValue(this.#data, d);
                     html += '</span>';
                 }
-                
+
 
                 tooltip.html(html)
                     .style('opacity', 1)
@@ -1954,7 +2225,7 @@ export class Map {
         const borderColour = this.#borderColour;
         const regionId = this.#regionId;
         const regionName = this.#regionName;
-        console.log('InvisMapData', mapData)
+        // console.log('InvisMapData', mapData)
 
         var invisPaths = invisGroup
             .selectAll(".region")
@@ -2036,6 +2307,7 @@ export class Map {
                 // }
                 return "translate(" + ((n[0] * (mapScale)) + xMap) + "," + (+n[1] * (-1 * mapScale) + yMap) + ")";
             })
+            .attr('opacity', this.#displayValues ? 1 : 0)
 
 
         if (this.#interactive) {
@@ -2060,7 +2332,7 @@ export class Map {
             .append("text")
             .attr('class', "regionValuesText")
             .attr('opacity', 1)
-            .attr("stroke", "white")
+            // .attr("stroke", "white")
             .attr("fill", "white")
             .attr("font-size", `${this.#fontSize}px`)
             .attr('alignment-baseline', 'middle')
@@ -2105,19 +2377,22 @@ export class Map {
     #renderMarkers(markerGroup = this.#markerGroup, invis = false) {
         const that = this;
         // console.log(markerGroup, this.#markerData)
-        let myGroup = !invis ? markerGroup : markerGroup.selectAll('g.region');
+        // let myGroup = !invis ? markerGroup : markerGroup.selectAll('g.region');
+        let myGroup = markerGroup
         myGroup
             .selectAll('circle.marker')
-            .data(d => !invis ?
-                this.#markerData :
-                this.#markerData.filter(md => md.properties[this.#markerRegionId] == d.properties[this.#regionId])
-            )
+            // .data(d => !invis ?
+            //     this.#markerData :
+            //     this.#markerData.filter(md => md.properties[this.#markerRegionId] == d.properties[this.#regionId])
+            // )
+            .data(this.#markerData)
             .join(
                 enter => {
                     enter
                         .append('circle')
                         .attr('tabindex', -1)
                         .attr("cx", (d) => {
+                            // console.log(this.#projection([d.coordinates[0], d.coordinates[1]])[0])
                             return this.#projection([d.coordinates[0], d.coordinates[1]])[0]; // Put coordinates from the circle here
                         })
                         .attr("cy", (d) => {
@@ -2187,15 +2462,16 @@ export class Map {
         return canadaValue;
     }
     #calculateCanadaRadius(element, value) {
-        if (this.#canadaRadius){
+        if (this.#canadaRadius) {
             return this.#canadaRadius;
         }
         let canadaTextFont = parseFloat(window.getComputedStyle(element.node(), null)["fontSize"])
         let padding = this.#SINotation ? 5 : 0
-        let newRadius = this.#calculateRadius(value.length, canadaTextFont) + padding
+        let newRadius = this.#calculateRadius(value.toString().length, canadaTextFont) + padding
         return newRadius < this.#minRadius ? this.#minRadius : newRadius;
     }
     #renderCanadaBubble() {
+        const canadaPosition = this.#canadaPosition;
         let canadaGroupContainer = this.#canadaGroup.append('g')
             .attr("transform", `translate(${this.#canadaPosition[0]},${this.#canadaPosition[1]})`);
 
@@ -2209,6 +2485,7 @@ export class Map {
         else {
             textVal = this.#formatNumber(canadaValue)
         }
+        // console.log('canadaTextVal', textVal)
 
         // let canadaBackground = canadaGroupContainer.append('rect')
         //canadaCircle renders first to get the proper overlap. attributes come later so that we can modify the radius to accomodate the fully rendered text in the circle
@@ -2218,9 +2495,12 @@ export class Map {
             .attr("fill", "white")
             // .attr("stroke", "white")
             .attr('alignment-baseline', 'middle')
+            .attr('dominant-baseline', 'middle')
             .attr('text-anchor', 'middle')
             .text(textVal)
 
+        // console.log
+        // console.log('canadaTextValRender', textVal)
         let canadaRadius = this.#calculateCanadaRadius(canadaCircleText, textVal)
 
         canadaCircle
@@ -2235,8 +2515,8 @@ export class Map {
             .attr("transform", `translate(${-(canadaRadius + 10)}, 0)`)
             .attr('text-anchor', 'end')
             .attr('alignment-baseline', 'middle')
-            // .attr('dominant-baseline', 'middle')
-            .text("Canada")
+            .attr('dominant-baseline', 'middle')
+            .text(this.#canadaText) //Canada
 
         // let bounding = canadaGroupContainer.node().getBBox();
         // let rectPadding = 5
@@ -2262,9 +2542,13 @@ export class Map {
         //determining the intervals for the legend values
         let legendIntervals = []
         let maxVal = 0;
+        let minVal = 0;
         for (let i in this.#data) {
             if (maxVal < this.#data[i]) {
                 maxVal = this.#data[i];
+            }
+            if (minVal > this.#data[i]) {
+                minVal = this.#data[i];
             }
         }
 
@@ -2273,6 +2557,7 @@ export class Map {
         legendIntervals.push(Math.ceil(topInterval * .75))
         legendIntervals.push(Math.ceil(topInterval * .5))
         legendIntervals.push(Math.ceil(topInterval * .25))
+        legendIntervals.push(minVal)
 
         // console.log("legendIntervals", legendIntervals)
 
@@ -2281,7 +2566,7 @@ export class Map {
     #setLegendValues() {
         const legendIntervals = this.#legendIntervals;
         const colourSeries = this.#colourSeries;
-        
+
         let count = 0;
         this.#legendValues = []
         this.#legendIntervals.map((el, i) => {
@@ -2289,33 +2574,27 @@ export class Map {
             count++;
         })
 
-        // //set of legend value ranges, and corresponding colours
-        // this.#legendValues = [
-        //     { "value": legendIntervals[0], "colour": colourSeries[0] },
-        //     { "value": legendIntervals[1], "colour": colourSeries[1] },
-        //     { "value": legendIntervals[2], "colour": colourSeries[2] },
-        //     { "value": legendIntervals[3], "colour": colourSeries[3] },
-        //     { "value": 0, "colour": colourSeries[4] },
-        // ]
         if (this.#notApplicable) {
             this.#legendValues.push({ "value": this.#notApplicableText, "colour": colourSeries[count++] })
         }
         if (this.#suppressed) {
             this.#legendValues.push({ "value": this.#suppressedText, "colour": colourSeries[count] }, )
         }
-        
+
         // console.log(this.#legendValues)
     }
     #renderLegend() {
+        let language = d3.select('html').attr('lang');
+
         const colourSeries = this.#colourSeries;
-        if (!this.#legendIntervals) {
+        if (!this.#legendIntervals || this.#recalculateLegendIntervals) {
             this.#calculateLegendIntervals();
         }
         this.#setLegendValues();
 
         const that = this;
 
-        let legendValues = this.#legendValues;
+        this.#legendValues;
 
         const rectWidth = this.#legendRectangleWidth;
         const rectReduction = this.#legendRectangleWidthReduction;
@@ -2328,6 +2607,18 @@ export class Map {
         const title = this.#legendTitle;
         const notApplicableText = this.#notApplicableText;
         const suppressedText = this.#suppressedText;
+
+        let joiningWord;
+        let moreWord;
+
+        if (language == "fr") {
+            joiningWord = 'à';
+            moreWord = 'et plus';
+        }
+        else {
+            joiningWord = 'to'
+            moreWord = 'and higher'
+        }
 
         function wrap(text, width) {
             text.each(function() {
@@ -2367,41 +2658,65 @@ export class Map {
             });
         }
 
-        //legend for interactive map
-        let legend = this.#container
-            .append("g")
-            .attr("class", "legend")
-            .attr("transform", `translate(${legendPosition[0]}, ${legendPosition[1]})`)
-
+        //legend for interactive map, check if it already exists for update
+        let legend = this.#container.select('g.legend');
+        if (legend.empty()) {
+            legend = this.#container
+                .append("g")
+                .attr("class", "legend")
+                .attr("transform", `translate(${legendPosition[0]}, ${legendPosition[1]})`)
+        }
         this.#legendGroup = legend;
 
-        let legendBackground = legend.append('rect')
+        //background rectangle of legend, check if it exists, remove if it does. add background and lower so its behind always
+        let legendBackground = legend.select('rect.background')
+        if (!legendBackground.empty()) {
+            legendBackground.remove();
+        }
+        legendBackground = legend.append('rect')
+            .attr('class', 'background')
+            .lower();
 
-        //legend-title
-        let legendTitle = legend.append("text")
-            .attr("class", "legend-title")
-            .attr("y", 0)
-            .attr("x", titleX)
-            .attr("alignment-baseline", 'hanging')
-            .text(title ? title : "")
+        //legend-title, check if it exists. update text if it does
+        let legendTitle = legend.select("text.legend-title")
+        if (legendTitle.empty()) {
+            legendTitle = legend.append("text")
+                .attr("class", "legend-title")
+                .attr("y", 0)
+                .attr("x", titleX)
+                .attr("alignment-baseline", 'hanging')
+                .text(title ? title : "")
 
-        wrap(legendTitle, titleWidth)
+            wrap(legendTitle, titleWidth)
+        }
+        else {
+            legendTitle
+                .attr("y", 0)
+                .attr("x", titleX)
+                .attr("alignment-baseline", 'hanging')
+                .text(title ? title : "")
 
-        //create legend piece for each part of legendValues
+            wrap(legendTitle, titleWidth)
+        }
+
+
+
+        //create legend gradient piece for each part of legendValues
         if (this.#legendGradient) {
+            legend.selectAll('.legend-group').remove()
             let legendGroup = legend.append("g")
                 .attr("class", "legend-group")
                 .attr("transform", "translate(0, " + (titleHeight + legendSpacing[1]) + ")")
-            legendValues = [...legendValues]
-            // console.log('legendValues', legendValues);
+            let gradientLegendValues = [...this.#legendValues]
+            console.log('legendValues', this.#legendValues);
             if (this.#notApplicable) {
-                legendValues.pop();
+                gradientLegendValues.pop();
             }
             if (this.#suppressed) {
-                legendValues.pop();
+                gradientLegendValues.pop();
             }
 
-            let extent = d3.extent(legendValues, d => d.value);
+            let extent = d3.extent(gradientLegendValues, d => d.value);
             // console.log(extent)
             let dataValues = [];
             for (let i in this.#data) {
@@ -2415,9 +2730,9 @@ export class Map {
             // console.log(extent)
 
             //A color scale
-            let colourScale = d3.scaleLinear()
-                .domain(extent)
-                .range([0, rectWidth])
+            this.#legendGradientScale = d3.scaleLinear()
+                .domain(this.#legendIntervals.reverse())
+                .range(gradientLegendValues.map(el => el.colour).reverse())
 
             let defs = legendGroup.append("defs");
             let linearGradient = defs.append("linearGradient").attr("id", `${this.#container.attr('id')}-urlGradient`);
@@ -2430,12 +2745,13 @@ export class Map {
                 .attr("y2", "0%");
 
             linearGradient.selectAll("stop")
-                .data(legendValues)
+                .data(gradientLegendValues)
                 .enter().append("stop")
-                .attr("offset", d => {
-                    return ((d.value - extent[1]) / (extent[0] - extent[1]) * 100) + "%"
+                .attr("offset", (d, i) => {
+                    // return ((d.value - extent[1]) / (extent[0] - extent[1]) * 100) + "%"
+                    return 100 * (i / (gradientLegendValues.length - 1)) + "%"
                 })
-                .attr("stop-color", (d, i) => legendValues[legendValues.length - 1 - i].colour);
+                .attr("stop-color", (d, i) => gradientLegendValues[gradientLegendValues.length - 1 - i].colour);
 
             legendGroup.append("rect")
                 .attr("width", rectWidth)
@@ -2449,50 +2765,102 @@ export class Map {
                 .attr('text-anchor', (d, i) => i == 0 ? 'start' : 'end')
                 .attr('alignment-baseline', 'hanging')
                 .attr('x', (d, i) => i == 0 ? 0 : rectWidth)
-                .attr('y', (d, i) => rectHeight)
+                .attr('y', (d, i) => rectHeight + 3)
                 .text(d => d + (this.#percent ? '%' : ''))
-
-
-
         }
+        //legend with buckets
         else {
-            legendValues.map((d, i) => {
-                let legendGroup = legend.append("g")
-                    .attr("class", "legend-group")
-                    .attr("transform", "translate(0, " + (titleHeight + legendSpacing[1] * i) + ")")
+            legend.selectAll('g.legend-group')
+                .data(this.#legendValues)
+                .join(
+                    enter => {
+                        let legendGroup = enter.append("g")
+                            .attr("class", "legend-group ")
+                            .attr("transform", (d, i) => "translate(0, " + (titleHeight + legendSpacing[1] * i) + ")")
 
+                        legendGroup.append('text')
+                            .attr("text-anchor", "end")
+                            .text((d, i) => {
+                                let str = ""
+                                let value = this.#round(d.value)
+                                if (this.#customLegendTextSeries && this.#customLegendTextSeries[i]) {
+                                    str = this.#customLegendTextSeries[i];
+                                }
+                                else if (i === 0) {
+                                    str = value + (this.#percent ? '%' : '') + ` ${moreWord}`;
+                                }
+                                else if (d.value === notApplicableText || d.value === suppressedText) {
+                                    str = d.value
+                                }
+                                else {
+                                    let v1 = this.#round(this.#legendValues[i-1].value);
+                                    let v2 = Math.pow(10, -this.#decimalPlaces);
+                                    let calcValue = this.#round(v1 - v2);
+                                    if (calcValue <= value){
+                                        str = value + (this.#percent ? '%' : '');
+                                    } else {
+                                        str = `${value + (this.#percent ? '%' : '')} ${joiningWord} ${calcValue + (this.#percent ? '%' : '')}`;
+                                    }
+                                }
+                                return str;
+                            });
 
+                        legendGroup.append("rect")
+                            .attr("width", (d, i) => rectWidth - rectReduction * i)
+                            .attr("height", rectHeight)
+                            .attr("fill", (d, i) => d.colour)
+                            .attr("stroke", "gray")
+                            .attr("x", legendSpacing[0])
+                            .attr("y", -rectHeight)
+                    },
+                    update => {
+                        update
+                            .transition()
+                            .duration(this.#transitionDuration)
+                            .attr("transform", (d, i) => "translate(0, " + (titleHeight + legendSpacing[1] * i) + ")")
 
-                let textWidth = 0
-                legendGroup.append('text')
-                    .attr("text-anchor", "end")
-                    .text(() => {
-                        let str = ""
-                        if (this.#customLegendTextSeries && this.#customLegendTextSeries[i]){
-                            str = this.#customLegendTextSeries[i];
-                        }
-                        else if (i === 0) {
-                            str = d.value + (this.#percent ? '%' : '') + " and higher";
-                        }
-                        else if (d.value === notApplicableText || d.value === suppressedText) {
-                            str = d.value
-                        }
-                        else {
-                            str = `${d.value + (this.#percent ? '%' : '')} to ${(legendValues[i-1].value - Math.pow(10, -this.#decimalPlaces) ) + (this.#percent ? '%' : '')}`;
-                        }
+                        update.select('text')
+                            .attr("text-anchor", "end")
+                            .text((d, i) => {
+                                let str = ""
+                                let value = this.#round(d.value)
+                                if (this.#customLegendTextSeries && this.#customLegendTextSeries[i]) {
+                                    str = this.#customLegendTextSeries[i];
+                                }
+                                else if (i === 0) {
+                                    str = value + (this.#percent ? '%' : '') + ` ${moreWord}`;
+                                }
+                                else if (d.value === notApplicableText || d.value === suppressedText) {
+                                    str = d.value
+                                }
+                                else {
+                                    let v1 = this.#round(this.#legendValues[i-1].value);
+                                    let v2 = Math.pow(10, -this.#decimalPlaces);
+                                    let calcValue = this.#round(v1 - v2);
+                                    if (calcValue <= value){
+                                        str = value + (this.#percent ? '%' : '');
+                                    } else {
+                                        str = `${value + (this.#percent ? '%' : '')} ${joiningWord} ${calcValue + (this.#percent ? '%' : '')}`;
+                                    }
+                                }
+                                return str;
+                            });
 
+                        update.select("rect")
+                            .transition()
+                            .duration(this.#transitionDuration)
+                            .attr("width", (d, i) => rectWidth - rectReduction * i)
+                            .attr("height", rectHeight)
+                            .attr("fill", (d, i) => d.colour)
+                            .attr("stroke", "gray")
+                            .attr("x", legendSpacing[0])
+                            .attr("y", -rectHeight)
 
-                        return str;
-                    });
-
-                legendGroup.append("rect")
-                    .attr("width", rectWidth - rectReduction * i)
-                    .attr("height", rectHeight)
-                    .attr("fill", d.colour)
-                    .attr("stroke", "gray")
-                    .attr("x", legendSpacing[0])
-                    .attr("y", -rectHeight)
-            })
+                    },
+                    exit => {
+                        exit.remove()
+                    }
+                )
         }
 
         //change background rect position and size to fit text/rect/title
@@ -2528,4 +2896,5 @@ export class Map {
         let height = metrics.fontBoundingBoxAscent;
         return { width, height };
     }
+    //endregion
 }
